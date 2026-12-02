@@ -323,15 +323,31 @@ def test_the_coolify_variant_runs_the_same_services(coolify: dict[str, Any]) -> 
     assert set(coolify["services"]) == set(SERVICES)
 
 
-def test_the_coolify_variant_pulls_every_image_from_a_registry(coolify: dict[str, Any]) -> None:
-    """Coolify pulls before it starts anything and never builds from the repo."""
-    app = re.compile(r"ghcr\.io/snad1/casino-dashboard-(api|caddy|redis):\$\{IMAGE_TAG:-latest\}")
+def test_the_coolify_variant_builds_the_app_images_from_the_repo(
+    coolify: dict[str, Any],
+) -> None:
+    """Coolify builds the commit it deploys, so a deploy never waits on a registry or a CI run;
+    only upstream images are pulled, pinned to a version."""
+    built = {
+        "api": ("../backend", None),
+        "ingest": ("../backend", None),
+        "mailer": ("../backend", None),
+        "migrate": ("../backend", None),
+        "redis": ("./redis", None),
+        "caddy": ("../frontend", "../deploy/caddy/Dockerfile"),
+    }
     upstream = re.compile(r"[a-z0-9/._-]+:\d[\w.-]*")
     for name, service in coolify["services"].items():
-        assert "build" not in service, name
-        image = service["image"]
-        assert app.fullmatch(image) or upstream.fullmatch(image), f"{name}: {image}"
-        assert not image.endswith(":local"), name
+        if name in built:
+            context, dockerfile = built[name]
+            assert service["build"]["context"] == context, name
+            assert service["build"].get("dockerfile") == dockerfile, name
+            assert service["image"].endswith(":local"), name
+            assert (DEPLOY / context).is_dir(), name
+        else:
+            assert "build" not in service, name
+            assert upstream.fullmatch(service["image"]), name
+    assert _service(coolify, "caddy")["build"]["additional_contexts"] == {"deploy": "."}
 
 
 def test_the_coolify_variant_binds_only_absolute_host_paths(coolify: dict[str, Any]) -> None:
