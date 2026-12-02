@@ -2,7 +2,7 @@ import tokens from '../../lib/theme/tokens.css?raw';
 
 export const prerender = true;
 
-const canvas = tokens.match(/--color-canvas:\s*(#[0-9a-fA-F]{3,8})/)?.[1] ?? '#0f1115';
+const canvas = tokens.match(/--color-canvas:\s*(#[0-9a-fA-F]{3,8})/)?.[1] ?? '#0b0b0b';
 
 /** The install manifest: one app for every service, coloured from the theme tokens. */
 export function GET(): Response {

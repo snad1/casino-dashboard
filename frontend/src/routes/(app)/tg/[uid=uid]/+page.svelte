@@ -103,7 +103,7 @@
 			class="rounded-lg border border-line bg-surface p-4 lg:col-span-8"
 		>
 			<h2 id="chart-title" class="text-sm font-semibold text-muted">Chart</h2>
-			<div class="mt-2 h-80">
+			<div class="mt-2 flex min-h-80 flex-col">
 				{#key uid}
 					<Chart {live} service={TG_SERVICE} {source} />
 				{/key}

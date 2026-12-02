@@ -54,7 +54,11 @@ class HistorySession(Base):
     """A bot session with its running totals, as last read from SQLite."""
 
     __tablename__ = "sessions"
-    __table_args__ = (Index("ix_sessions_service_epoch_key", "service", "epoch_id", "key_ref"),)
+    __table_args__ = (
+        Index("ix_sessions_service_epoch_key", "service", "epoch_id", "key_ref"),
+        Index("ix_sessions_service_started", "service", "started_at"),
+        Index("ix_sessions_service_lane_started", "service", "lane", "started_at"),
+    )
 
     service: Mapped[str] = mapped_column(Text, primary_key=True)
     epoch_id: Mapped[int] = mapped_column(
@@ -96,7 +100,10 @@ class Bet(Base):
     and continuous aggregates cannot join."""
 
     __tablename__ = "bets"
-    __table_args__ = (Index("ix_bets_session", "service", "epoch_id", "session_src_id", "ts"),)
+    __table_args__ = (
+        Index("ix_bets_session", "service", "epoch_id", "session_src_id", "ts"),
+        Index("ix_bets_service_ts", "service", "ts"),
+    )
 
     service: Mapped[str] = mapped_column(Text, primary_key=True)
     epoch_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)

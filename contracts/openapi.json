@@ -1461,6 +1461,22 @@
         "title": "CurrentOut",
         "type": "object"
       },
+      "DailyOut": {
+        "properties": {
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/DayTotal"
+            },
+            "title": "Days",
+            "type": "array"
+          }
+        },
+        "required": [
+          "days"
+        ],
+        "title": "DailyOut",
+        "type": "object"
+      },
       "DayRow": {
         "properties": {
           "day": {
@@ -1477,6 +1493,39 @@
           "profit"
         ],
         "title": "DayRow",
+        "type": "object"
+      },
+      "DayTotal": {
+        "properties": {
+          "bets": {
+            "title": "Bets",
+            "type": "integer"
+          },
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "profit": {
+            "title": "Profit",
+            "type": "number"
+          },
+          "wagered": {
+            "title": "Wagered",
+            "type": "number"
+          },
+          "wins": {
+            "title": "Wins",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day",
+          "bets",
+          "wins",
+          "wagered",
+          "profit"
+        ],
+        "title": "DayTotal",
         "type": "object"
       },
       "DiffRow": {
@@ -2186,6 +2235,77 @@
           "used_by_lanes"
         ],
         "title": "KeyOut",
+        "type": "object"
+      },
+      "KeySeries": {
+        "properties": {
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Points",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "currency",
+          "points"
+        ],
+        "title": "KeySeries",
+        "type": "object"
+      },
+      "KeySeriesOut": {
+        "properties": {
+          "res": {
+            "enum": [
+              "1s",
+              "1m",
+              "1h",
+              "1d"
+            ],
+            "title": "Res",
+            "type": "string"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/KeySeries"
+            },
+            "title": "Series",
+            "type": "array"
+          }
+        },
+        "required": [
+          "res",
+          "series"
+        ],
+        "title": "KeySeriesOut",
         "type": "object"
       },
       "KeyWriteOut": {
@@ -10263,6 +10383,62 @@
         ]
       }
     },
+    "/{service}/daily": {
+      "get": {
+        "description": "Totals per day on the bot's clock for the last `days` days of the current epoch, oldest\nfirst and ending today, a day with no bets counted as zeros. A lane or key scope sees\nonly its lanes' or keys' bets.",
+        "operationId": "get_daily__service__daily_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "service",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "title": "Service",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 60,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Daily",
+        "tags": [
+          "analytics"
+        ]
+      }
+    },
     "/{service}/epochs": {
       "get": {
         "description": "The bot's databases, newest first: the current one and each one a reset archived.\n\nFor a lane-only user the last start counts only their lanes' sessions.",
@@ -10883,6 +11059,122 @@
           }
         },
         "summary": "Get Series",
+        "tags": [
+          "history"
+        ]
+      }
+    },
+    "/{service}/series/keys": {
+      "get": {
+        "description": "Balance points `[t, value]` per casino account (key and currency), from the current\nepoch or `epoch`, cut to that epoch's whole buckets. A lane scope sees its lanes' keys;\na key scope sees its keys, and its own lanes whatever key they bet with.",
+        "operationId": "get_key_series__service__series_keys_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "service",
+            "required": true,
+            "schema": {
+              "title": "Service",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "res",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "1s",
+                    "1m",
+                    "1h",
+                    "1d"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Res"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "epoch",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Epoch"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeySeriesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Key Series",
         "tags": [
           "history"
         ]

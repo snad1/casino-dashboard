@@ -198,7 +198,7 @@ test('clicking the chart offers a note at that time', async ({ page, hasTouch })
 	await page.goto('/wolfbet');
 	const notes = page.getByRole('region', { name: 'Chart notes' });
 	await expect(notes).toContainText('Click the chart to add a note at that time.');
-	const chart = page.getByRole('figure', { name: /Profit for all lanes/ });
+	const chart = page.getByRole('figure', { name: /Profit per lane/ });
 	await chart.scrollIntoViewIfNeeded();
 	const box = await chart.boundingBox();
 	if (!box) throw new Error('chart has no box');

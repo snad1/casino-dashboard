@@ -20,6 +20,10 @@ export type SessionsQuery = {
 const serviceSeries = (service: string, query: SeriesQuery & { epoch?: number }) =>
 	unwrap(api.GET('/{service}/series', { params: { path: { service }, query } }));
 type SeriesOut = Awaited<ReturnType<typeof serviceSeries>>;
+export type KeySeriesQuery = { from: string; to: string };
+const serviceKeySeries = (service: string, query: KeySeriesQuery & { epoch?: number }) =>
+	unwrap(api.GET('/{service}/series/keys', { params: { path: { service }, query } }));
+type KeySeriesOut = Awaited<ReturnType<typeof serviceKeySeries>>;
 
 /**
  * Where the chart and the sessions list read history from: a whole service, or one Telegram
@@ -29,6 +33,8 @@ type SeriesOut = Awaited<ReturnType<typeof serviceSeries>>;
 export interface HistorySource {
 	live: boolean;
 	series(query: SeriesQuery): Promise<SeriesOut>;
+	/** One balance line per casino account; absent where history has no accounts. */
+	keySeries?(query: KeySeriesQuery): Promise<KeySeriesOut>;
 	sessions(query: SessionsQuery): Promise<SessionPage>;
 	sessionHref(epoch: number, id: number): string;
 }
@@ -39,6 +45,7 @@ export function serviceSource(service: string, epoch: number | null = null): His
 	return {
 		live: epoch === null,
 		series: (query) => serviceSeries(service, { ...query, ...picked }),
+		keySeries: (query) => serviceKeySeries(service, { ...query, ...picked }),
 		sessions: (query) =>
 			unwrap(
 				api.GET('/{service}/sessions', {

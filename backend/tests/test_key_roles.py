@@ -203,6 +203,31 @@ def test_history_keeps_to_the_sessions_that_bet_with_the_key(
         run_in_session(control_settings, drop)
 
 
+def test_a_key_user_sees_only_their_accounts_balance_line(
+    control_settings: Settings, client_as: Any, vault: dict[str, list[int]]
+) -> None:
+    seed = Seed(control_settings)
+    try:
+        epoch = seed.epoch()
+        for src_id, lane, key in ((1, 8, "lakai"), (2, 2, "other"), (3, 1, None)):
+            seed.session(epoch, src_id, lane=lane, key_ref=key)
+            seed.bet(
+                epoch, src_id, T0 + timedelta(minutes=src_id, seconds=5), session=src_id, lane=lane
+            )
+        client = client_as(_key_user(control_settings, seed.service, "lakai"))
+        window = {"from": T0.isoformat(), "to": (T0 + timedelta(minutes=10)).isoformat()}
+        series = client.get(f"/{seed.service}/series/keys", params=window).json()["series"]
+        assert [s["key"] for s in series] == ["lakai"]
+    finally:
+
+        async def drop(session: AsyncSession) -> None:
+            await session.execute(text("DELETE FROM services WHERE name = :n"), {"n": seed.service})
+            await session.commit()
+
+        seed.clean()
+        run_in_session(control_settings, drop)
+
+
 def test_analytics_for_a_key_come_from_history(
     control_settings: Settings, client_as: Any, fake_agent: FakeAgent, vault: dict[str, list[int]]
 ) -> None:

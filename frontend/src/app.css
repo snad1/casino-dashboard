@@ -1,2 +1,18 @@
+@import '@fontsource/open-sans/latin-400.css';
+@import '@fontsource/open-sans/latin-600.css';
+@import '@fontsource/maven-pro/latin-600.css';
+@import '@fontsource/maven-pro/latin-700.css';
 @import 'tailwindcss';
 @import './lib/theme/tokens.css';
+
+@layer base {
+	body {
+		font-family: var(--font-sans);
+	}
+
+	h1,
+	h2,
+	h3 {
+		font-family: var(--font-display);
+	}
+}
