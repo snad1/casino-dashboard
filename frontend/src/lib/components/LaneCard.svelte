@@ -3,6 +3,7 @@
 	import { formatAmount, formatProfit } from '#lib/format';
 	import { configTab, LANE_STATUS_WORDS as WORDS, laneActions, laneTitle } from '#lib/lanes';
 	import type { LaneFields, LaneStatus } from '#lib/live/protocol';
+	import { slotOf } from '#lib/series';
 	import ActionButton from './ActionButton.svelte';
 
 	let {
@@ -37,7 +38,8 @@
 </script>
 
 <article
-	class="flex flex-col gap-2 rounded-lg border border-line bg-raised p-3 text-sm"
+	class="flex flex-col gap-2 rounded-lg border border-l-4 border-line bg-raised p-3 text-sm"
+	style="border-left-color: var(--color-series-{slotOf(n).slot})"
 	aria-labelledby="lane-{n}-title"
 >
 	<header class="flex items-center justify-between">

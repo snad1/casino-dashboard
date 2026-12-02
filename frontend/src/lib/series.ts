@@ -3,8 +3,7 @@ import type { Candle } from '#lib/live/protocol';
 
 export type Metric = 'profit' | 'balance';
 export type Resolution = components['schemas']['SeriesOut']['res'];
-export type LaneSel = number | 'all';
-export type Preset = '1h' | '24h' | '7d' | '30d';
+export type Preset = '5m' | '15m' | '1h' | '6h' | '24h' | '7d' | '30d';
 export interface Point {
 	time: number;
 	value: number;
@@ -13,6 +12,13 @@ export interface Range {
 	from: number;
 	to: number;
 }
+/** One chart line: `total`, `lane:<id>` or `key:<key>|<currency>`. */
+export type LineId = string;
+export type Lines = Map<LineId, Point[]>;
+
+export const TOTAL: LineId = 'total';
+export const laneLine = (lane: number): LineId => `lane:${lane}`;
+export const keyLine = (key: string, currency: string): LineId => `key:${key}|${currency}`;
 
 export const RES_SECONDS: Record<Resolution, number> = {
 	'1s': 1,
@@ -21,58 +27,105 @@ export const RES_SECONDS: Record<Resolution, number> = {
 	'1d': 86400
 };
 export const PRESET_SECONDS: Record<Preset, number> = {
+	'5m': 300,
+	'15m': 900,
 	'1h': 3600,
+	'6h': 6 * 3600,
 	'24h': 86400,
 	'7d': 7 * 86400,
 	'30d': 30 * 86400
 };
+export const PRESETS = Object.keys(PRESET_SECONDS) as Preset[];
 export const MAX_POINTS = 10_000;
+export const SERIES_SLOTS = 8;
 
 export function rangeFor(preset: Preset, now: number): Range {
 	return { from: now - PRESET_SECONDS[preset], to: now };
 }
 
 /**
- * History from `/series` as chart points, in epoch seconds. Profit arrives as a sum per bucket
- * and is turned into a running total from the start of the range; across all lanes the bucket
- * sums add up. Balance is one account shared by every lane, so any lane's bucket balance
- * stands for it (the highest lane number wins a tie).
+ * A line's palette slot (1 to 8) and whether it is dashed, from a stable number such as the
+ * lane id: the colour follows the lane, so hiding other lanes never repaints it. Past eight
+ * the colours repeat dashed, so two lines never look the same.
  */
-export function toPoints(
-	series: ReadonlyArray<{
-		lane: number;
-		points: ReadonlyArray<ReadonlyArray<string | number | null>>;
-	}>,
-	metric: Metric,
-	lane: LaneSel
-): Point[] {
-	const byTime = new Map<number, number>();
-	for (const one of [...series].sort((a, b) => a.lane - b.lane)) {
-		if (lane !== 'all' && one.lane !== lane) continue;
-		for (const [iso, value] of one.points) {
-			if (typeof iso !== 'string' || typeof value !== 'number') continue;
-			const time = Math.floor(Date.parse(iso) / 1000);
-			byTime.set(time, metric === 'profit' ? (byTime.get(time) ?? 0) + value : value);
-		}
-	}
-	const points = [...byTime.entries()]
-		.sort(([a], [b]) => a - b)
-		.map(([time, value]) => ({ time, value }));
-	if (metric === 'profit') {
-		let total = 0;
-		for (const point of points) {
-			total += point.value;
-			point.value = total;
-		}
-	}
-	return points;
+export function slotOf(n: number): { slot: number; dashed: boolean } {
+	const index = Math.max(0, n - 1);
+	return {
+		slot: (index % SERIES_SLOTS) + 1,
+		dashed: Math.floor(index / SERIES_SLOTS) % 2 === 1
+	};
 }
 
-/** One strictly increasing series: input order does not matter, and the later list wins a tie. */
-export function mergePoints(history: Point[], live: Point[]): Point[] {
-	const byTime = new Map<number, number>();
-	for (const point of [...history, ...live]) byTime.set(point.time, point.value);
-	return [...byTime.entries()].sort(([a], [b]) => a - b).map(([time, value]) => ({ time, value }));
+type Raw = ReadonlyArray<ReadonlyArray<string | number | null>>;
+
+function* timed(points: Raw): Generator<Point> {
+	for (const [iso, value] of points) {
+		if (typeof iso !== 'string' || typeof value !== 'number') continue;
+		yield { time: Math.floor(Date.parse(iso) / 1000), value };
+	}
+}
+
+/**
+ * Profit lines from `/series`: each shown lane's running total from the start of the range,
+ * and `total`, the running sum of the shown lanes. Profit arrives as a sum per bucket.
+ */
+export function profitLines(
+	series: ReadonlyArray<{ lane: number; points: Raw }>,
+	shown: (lane: number) => boolean
+): Lines {
+	const lines: Lines = new Map();
+	const sums = new Map<number, number>();
+	for (const one of series) {
+		if (!shown(one.lane)) continue;
+		let total = 0;
+		const points: Point[] = [];
+		for (const point of timed(one.points)) {
+			total += point.value;
+			points.push({ time: point.time, value: total });
+			sums.set(point.time, (sums.get(point.time) ?? 0) + point.value);
+		}
+		lines.set(laneLine(one.lane), points);
+	}
+	let total = 0;
+	lines.set(
+		TOTAL,
+		[...sums.entries()]
+			.sort(([a], [b]) => a - b)
+			.map(([time, value]) => ({ time, value: (total += value) }))
+	);
+	return lines;
+}
+
+/** Each shown lane's own balance line, for a source with no per-account history. */
+export function laneBalanceLines(
+	series: ReadonlyArray<{ lane: number; points: Raw }>,
+	shown: (lane: number) => boolean
+): Lines {
+	return new Map(
+		series
+			.filter((one) => shown(one.lane))
+			.map((one) => [laneLine(one.lane), [...timed(one.points)]])
+	);
+}
+
+/** One balance line per casino account, from `/series/keys`. */
+export function keyBalanceLines(
+	series: ReadonlyArray<{ key: string; currency: string; points: Raw }>
+): Lines {
+	return new Map(series.map((one) => [keyLine(one.key, one.currency), [...timed(one.points)]]));
+}
+
+/**
+ * Adds a live point to a line in place: a later time appends, the same time replaces, an
+ * earlier one is dropped. Returns whether the point was taken.
+ */
+export function pushPoint(points: Point[], point: Point, max = MAX_POINTS): boolean {
+	const last = points.at(-1);
+	if (last && point.time < last.time) return false;
+	if (last && point.time === last.time) last.value = point.value;
+	else points.push(point);
+	if (points.length > max) points.splice(0, points.length - max);
+	return true;
 }
 
 export function capPoints(points: Point[], max = MAX_POINTS): Point[] {
@@ -107,43 +160,89 @@ export function zoomedRange(
 	return { from, to: Math.max(visible.to, now) };
 }
 
+const bucket = (t: number, res: Resolution) => Math.floor(t / RES_SECONDS[res]) * RES_SECONDS[res];
+
 /**
- * Folds the live 1 s candles into points at the chart's resolution, continuing from the last
- * history value. Candles carry the lane's session profit, so profit grows by the change in the
- * close; a new session starts from zero, so its first close is all new profit.
+ * Folds live 1 s candles into the profit lines at the chart's resolution, continuing from
+ * the last history value of each lane and of the total. Candles carry the lane's session
+ * profit, so a line grows by the change in the close; a new session starts from zero, so its
+ * first close is all new profit. Lanes not shown are skipped; a lane with no history yet
+ * starts from zero, which is how a new lane gets its line.
  */
-export class LiveFolder {
+export class ProfitFolder {
 	#closes = new Map<number, { session: number | null; close: number }>();
-	#value: number;
-	#lastTime: number;
+	#lanes = new Map<number, Point>();
+	#total: Point;
 
 	constructor(
-		readonly metric: Metric,
-		readonly lane: LaneSel,
 		readonly res: Resolution,
-		last: Point | null
+		lines: Lines,
+		readonly shown: (lane: number) => boolean
 	) {
-		this.#value = last?.value ?? 0;
-		this.#lastTime = last?.time ?? 0;
+		for (const [id, points] of lines) {
+			const last = points.at(-1);
+			if (last && id.startsWith('lane:')) this.#lanes.set(Number(id.slice(5)), { ...last });
+		}
+		const total = lines.get(TOTAL)?.at(-1);
+		this.#total = total ? { ...total } : { time: 0, value: 0 };
 	}
 
-	add(candle: Candle, session: number | null): Point | null {
-		if (this.lane !== 'all' && candle.lane !== this.lane) return null;
-		const open = candle[this.metric][0];
-		const close = candle[this.metric][3];
-		if (open === undefined || close === undefined) return null;
-		const time = Math.floor(candle.t / RES_SECONDS[this.res]) * RES_SECONDS[this.res];
-		if (time < this.#lastTime) return null;
-		if (this.metric === 'balance') {
-			this.#value = close;
-		} else {
-			const seen = this.#closes.get(candle.lane);
-			if (seen === undefined) this.#value += close - open;
-			else if (seen.session !== session) this.#value += close;
-			else this.#value += close - seen.close;
-			this.#closes.set(candle.lane, { session, close });
+	add(candle: Candle, session: number | null): Array<[LineId, Point]> {
+		if (!this.shown(candle.lane)) return [];
+		const open = candle.profit[0];
+		const close = candle.profit[3];
+		if (open === undefined || close === undefined) return [];
+		const time = bucket(candle.t, this.res);
+		const lane = this.#lanes.get(candle.lane) ?? { time: 0, value: 0 };
+		if (time < lane.time) return [];
+		const seen = this.#closes.get(candle.lane);
+		const delta =
+			seen === undefined ? close - open : seen.session !== session ? close : close - seen.close;
+		this.#closes.set(candle.lane, { session, close });
+		const lanePoint = { time, value: lane.value + delta };
+		this.#lanes.set(candle.lane, lanePoint);
+		this.#total = { time: Math.max(this.#total.time, time), value: this.#total.value + delta };
+		return [
+			[laneLine(candle.lane), { ...lanePoint }],
+			[TOTAL, { ...this.#total }]
+		];
+	}
+}
+
+/**
+ * Folds live candles into balance lines: `lineOf` names the line a lane's balance belongs to
+ * (its own, or its account's), or null to skip it. An account's value is the highest of its
+ * lanes' latest balances, as they read the same casino balance.
+ */
+export class BalanceFolder {
+	#balances = new Map<LineId, Map<number, number>>();
+	#lineOfLane = new Map<number, LineId>();
+	#lastTime = new Map<LineId, number>();
+
+	constructor(
+		readonly res: Resolution,
+		lines: Lines,
+		readonly lineOf: (lane: number) => LineId | null
+	) {
+		for (const [id, points] of lines) {
+			const last = points.at(-1);
+			if (last) this.#lastTime.set(id, last.time);
 		}
-		this.#lastTime = time;
-		return { time, value: this.#value };
+	}
+
+	add(candle: Candle): Array<[LineId, Point]> {
+		const close = candle.balance[3];
+		const id = this.lineOf(candle.lane);
+		if (close === undefined || id === null) return [];
+		const time = bucket(candle.t, this.res);
+		if (time < (this.#lastTime.get(id) ?? 0)) return [];
+		const before = this.#lineOfLane.get(candle.lane);
+		if (before !== undefined && before !== id) this.#balances.get(before)?.delete(candle.lane);
+		this.#lineOfLane.set(candle.lane, id);
+		const lanes = this.#balances.get(id) ?? new Map<number, number>();
+		lanes.set(candle.lane, close);
+		this.#balances.set(id, lanes);
+		this.#lastTime.set(id, time);
+		return [[id, { time, value: Math.max(...lanes.values()) }]];
 	}
 }

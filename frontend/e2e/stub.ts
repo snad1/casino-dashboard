@@ -39,11 +39,12 @@ export const WOLFBET = {
 /**
  * Answer `/api/*` like the real api, keyed by "METHOD /path" without the `/api` prefix.
  * Anything not listed gets a 404, so an unexpected call fails the test visibly; the service
- * list is WolfBet alone unless the test gives its own.
+ * list is WolfBet alone and its daily totals are empty unless the test gives its own.
  */
 export async function stubApi(page: Page, given: Record<string, Handler>): Promise<string[]> {
 	const handlers: Record<string, Handler> = {
 		'GET /services': () => ({ status: 200, json: [WOLFBET] }),
+		'GET /wolfbet/daily': () => ({ status: 200, json: { days: [] } }),
 		...given
 	};
 	const calls: string[] = [];

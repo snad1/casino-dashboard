@@ -122,12 +122,14 @@ test('hovering pauses the tape and the new-rows button resumes it', async ({ pag
 	await expect(tape.getByRole('row').nth(1)).toContainText('20.00');
 });
 
-test('the lane filter shows one lane', async ({ page }) => {
+test("the chart's lane filter narrows the tape to one lane", async ({ page }) => {
 	const socket = await rig(page);
 	await page.goto('/wolfbet');
 	await expect(page.getByRole('banner').getByRole('status')).toHaveText('Live');
 	await replay(socket(), 1, 20);
-	await page.getByRole('combobox', { name: 'Lane' }).last().selectOption('2');
+	await page.locator('#chart summary', { hasText: 'Lanes' }).click();
+	await page.getByRole('button', { name: /^Only .*2$/ }).click();
+	await expect(page.locator('#tape')).toContainText('Lanes 2');
 	const lanes = page.getByRole('table', { name: 'Bet tape' }).getByRole('cell').nth(1);
 	await expect(lanes).toHaveText('2');
 	const all = await page

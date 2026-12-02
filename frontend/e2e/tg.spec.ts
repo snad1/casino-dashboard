@@ -182,18 +182,18 @@ test('Pause asks first, sends once and shows the bot refusing', async ({ page })
 		})
 	);
 	await page.goto(`/tg/${UID}`);
-	await page.getByRole('button', { name: 'Pause' }).click();
+	await page.getByRole('button', { name: 'Pause', exact: true }).click();
 	const dialog = page.getByRole('dialog', { name: 'Pause this session?' });
 	await expect(dialog).toBeVisible();
-	await dialog.getByRole('button', { name: 'Pause' }).click();
+	await dialog.getByRole('button', { name: 'Pause', exact: true }).click();
 	await expect(page.getByText('Pause: done.')).toBeVisible();
 	expect(sent).toEqual([{ body: { slot: 1 } }]);
 
 	refuse = true;
-	await page.getByRole('button', { name: 'Pause' }).click();
+	await page.getByRole('button', { name: 'Pause', exact: true }).click();
 	await page
 		.getByRole('dialog', { name: 'Pause this session?' })
-		.getByRole('button', { name: 'Pause' })
+		.getByRole('button', { name: 'Pause', exact: true })
 		.click();
 	await expect(page.getByText('No session is running there.')).toBeVisible();
 });

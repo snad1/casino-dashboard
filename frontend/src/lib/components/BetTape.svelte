@@ -1,24 +1,24 @@
 <script lang="ts">
-	import { laneLabel } from '#lib/lanes';
+	import { laneFilter, laneShown } from '#lib/lane-filter.svelte';
+	import { slotOf } from '#lib/series';
 	import { formatAmount, formatProfit } from '#lib/format';
 	import type { TapeRow } from '#lib/live/protocol';
 	import type { LiveStore } from '#lib/live/store.svelte';
 	import VirtualList from '#ui/VirtualList';
 
-	let { live }: { live: LiveStore } = $props();
+	/** `service` ties the tape to that service's lane filter; without it every lane shows. */
+	let { live, service }: { live: LiveStore; service?: string } = $props();
 
 	const ROW = 28;
-	let lane: number | 'all' = $state('all');
 	let paused = $state(false);
 	let frozen: TapeRow[] = $state.raw([]);
 
 	const keyOf = (row: TapeRow) => `${row.lane}:${row.seq}:${row.ts_ms}`;
-	const laneNumbers = $derived(
-		Object.keys(live.lanes)
-			.map(Number)
-			.sort((a, b) => a - b)
+	const known = $derived(Object.keys(live.lanes).map(Number));
+	const picked = $derived(service === undefined ? null : laneFilter.get(service));
+	const current = $derived(
+		picked === null ? live.tape : live.tape.filter((r) => laneShown(picked, known, r.lane))
 	);
-	const current = $derived(lane === 'all' ? live.tape : live.tape.filter((r) => r.lane === lane));
 	const shown = $derived(paused ? frozen : current);
 	const waiting = $derived.by(() => {
 		if (!paused) return 0;
@@ -55,30 +55,14 @@
 	onfocusout={leave}
 >
 	<div class="flex items-center justify-between gap-2 text-sm">
-		<label class="flex items-center gap-2 text-muted">
-			Lane
-			<select
-				value={String(lane)}
-				onchange={(e) => {
-					const value = e.currentTarget.value;
-					lane = value === 'all' ? 'all' : Number(value);
-					paused = false;
-				}}
-				class="min-h-9 rounded-md border border-line-strong bg-surface px-2 text-ink"
-			>
-				<option value="all">All lanes</option>
-				{#each laneNumbers as n (n)}<option value={String(n)}>{laneLabel(n, live.lanes)}</option
-					>{/each}
-			</select>
-		</label>
-		{#if paused}
-			<button
-				type="button"
-				onclick={resume}
-				class="min-h-9 rounded-md bg-raised px-3 text-xs text-ink focus-visible:outline-2 focus-visible:outline-focus"
-				>{waiting} new</button
-			>
-		{/if}
+		<span class="text-muted">{picked === null ? 'All lanes' : `Lanes ${picked.join(', ')}`}</span>
+		<!-- Always present so keyboard users can stop the tape: focusing it pauses, as hovering does. -->
+		<button
+			type="button"
+			onclick={() => (paused ? resume() : pause())}
+			class="min-h-9 rounded-md bg-raised px-3 text-xs text-ink focus-visible:outline-2 focus-visible:outline-focus"
+			>{paused ? `${waiting} new` : 'Pause tape'}</button
+		>
 	</div>
 	<div class="min-h-0 flex-1 overflow-x-auto">
 		<div class="h-full min-w-76">
@@ -109,7 +93,13 @@
 							: `Roll ${bet.result}`}, balance {formatAmount(bet.balance)}"
 					>
 						<span role="cell" class="text-muted">{clock(bet.ts_ms)}</span>
-						<span role="cell" class="text-muted">{bet.lane}</span>
+						<span role="cell" class="flex items-center gap-1 text-muted"
+							><span
+								aria-hidden="true"
+								class="inline-block size-1.5 rounded-full"
+								style="background: var(--color-series-{slotOf(bet.lane).slot})"
+							></span>{bet.lane}</span
+						>
 						<span role="cell" class={win ? 'text-profit' : 'text-loss'}
 							><span aria-hidden="true">{win ? '▲' : '▼'}</span> {win ? 'Win' : 'Loss'}</span
 						>

@@ -35,8 +35,8 @@ test('the manifest names the app and its icons load', async ({ page, request }) 
 		short_name: 'Casino',
 		start_url: '/',
 		display: 'standalone',
-		theme_color: '#0f1115',
-		background_color: '#0f1115'
+		theme_color: '#0b0b0b',
+		background_color: '#0b0b0b'
 	});
 	expect(manifest.icons.map((i: { purpose: string }) => i.purpose)).toEqual([
 		'any',

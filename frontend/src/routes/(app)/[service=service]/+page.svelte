@@ -5,6 +5,7 @@
 	import BetTape from '#components/BetTape';
 	import Chart from '#components/Chart';
 	import Comments from '#components/Comments';
+	import DailyCards from '#components/DailyCards';
 	import EpochPicker from '#components/EpochPicker';
 	import KillSwitch from '#components/KillSwitch';
 	import LaneCard from '#components/LaneCard';
@@ -16,6 +17,7 @@
 	import { serviceSource } from '#lib/history-source';
 	import { lanesOf } from '#lib/accounts';
 	import { keyFilter } from '#lib/key-filter.svelte';
+	import { laneFilter, laneShown } from '#lib/lane-filter.svelte';
 	import { liveFor } from '#lib/live/index';
 	import { laneScope } from '#lib/permissions';
 	import { session } from '#lib/session.svelte';
@@ -63,16 +65,19 @@
 		{/if}
 	</div>
 {/if}
+{#if page.params.service && epoch === null}
+	<div class="mb-4"><DailyCards service={page.params.service} /></div>
+{/if}
 <div class="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-12">
 	{#each panels as panel (panel.id)}
 		<section
 			id={panel.id}
 			aria-labelledby="{panel.id}-title"
-			class="min-h-40 min-w-0 rounded-lg border border-line bg-surface p-4 {panel.area}"
+			class="min-h-40 min-w-0 rounded-lg border border-line bg-surface p-4 shadow-soft {panel.area}"
 		>
-			<h2 id="{panel.id}-title" class="text-sm font-semibold text-muted">{panel.title}</h2>
+			<h2 id="{panel.id}-title" class="text-base font-semibold text-ink">{panel.title}</h2>
 			{#if panel.id === 'chart' && page.params.service}
-				<div class="mt-2 h-80">
+				<div class="mt-2 flex min-h-[28rem] flex-col">
 					{#key epoch}
 						<Chart
 							live={liveFor(page.params.service)}
@@ -108,10 +113,12 @@
 				</div>
 			{:else if panel.id === 'tape' && page.params.service}
 				<div class="mt-2 h-[36rem]">
-					<BetTape live={liveFor(page.params.service)} />
+					<BetTape live={liveFor(page.params.service)} service={page.params.service} />
 				</div>
 			{:else if panel.id === 'lanes' && page.params.service}
 				{@const live = liveFor(page.params.service)}
+				{@const known = Object.keys(live.lanes).map(Number)}
+				{@const picked = laneFilter.get(page.params.service)}
 				{#if !laneOnly}
 					<div class="mt-2">
 						<KillSwitch />
@@ -120,7 +127,7 @@
 				<div class="mt-2 grid gap-3 sm:grid-cols-2">
 					{#each Object.entries(lanesOf(live.lanes, keyFilter.get(page.params.service)))
 						.map(([n, lane]) => [Number(n), lane] as const)
-						.filter(([n]) => n >= 1)
+						.filter(([n]) => n >= 1 && laneShown(picked, known, n))
 						.sort(([a], [b]) => a - b) as [n, lane] (n)}
 						<LaneCard {n} {lane} service={laneOnly ? undefined : page.params.service} />
 					{:else}
