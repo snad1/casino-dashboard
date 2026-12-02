@@ -50,8 +50,8 @@ Panels keep fixed positions; there is no drag-and-drop layout in the first versi
 - Columns: time, lane, amount, multiplier, result, profit, balance.
 - Numbers in `font-mono` with `tabular-nums`, so digits stay aligned while they change.
 - Win or loss shown three ways: `text-profit` or `text-loss`, a ▲/▼ icon, and an explicit sign.
-- Hovering or focusing the tape pauses insertion, and a "N new" chip resumes it.
-- Lane filter in the tape header.
+- Hovering or focusing the tape pauses insertion. A "Pause tape" button stays in the header so a keyboard can stop it; while paused it reads "N new" and resumes the tape.
+- The tape follows the chart's lane filter, and each row's lane carries that lane's line colour.
 
 ## 4. Profit and loss colour and delta animation
 
@@ -70,12 +70,14 @@ Panels keep fixed positions; there is no drag-and-drop layout in the first versi
 
 **We apply:**
 
-- A toolbar row: resolution `1s | 1m | 1h | 1d`, the same values the series API accepts. "Auto" lets the server choose within its point budget.
-- Range presets: 1 h, 24 h, 7 d, 30 d, all.
-- A profit/balance toggle, a lane filter and a crosshair readout of time and value.
+- A toolbar row: profit/balance, range presets 5 m, 15 m, 1 h, 6 h, 24 h, 7 d, 30 d, an update rate (Live, 1 s, 2 s, 5 s) and "Go live", which scrolls back to now. The server picks the resolution within its point budget; the chosen one shows at the end of the row.
+- Profit draws one line per lane plus a thicker total; balance draws one line per account (key and currency), since lanes on one key share its balance.
+- A legend under the toolbar has one toggle chip per line with its colour, name and latest value, so a line is never told apart by colour alone.
+- A "Lanes" filter picks which lanes the chart, the bet tape and the lane cards show. It is kept per service in the browser and only narrows what the api already allows.
+- Each lane keeps its colour from `--color-series-1..8` by lane id, so filtering never repaints other lines; lanes past eight reuse the palette with a dashed line.
 - Live points are added with `update()`; history is loaded with `setData()` only on a range change.
-- Session start and stop are shown as series markers.
-- Chart colours come from the tokens, read at mount.
+- Session start and stop are shown as series markers when one lane is shown.
+- Chart colours come from the tokens and are read again when the colour scheme changes.
 
 ## 6. Settings drawer
 
@@ -151,15 +153,15 @@ The palette is our own and is not taken from any exchange.
 
 | Pair | Dark | Light |
 |---|---|---|
-| `ink` on canvas / surface / raised | 15.39 / 14.18 / 12.81 | 16.90 / 17.96 / 15.86 |
-| `muted` on canvas / surface / raised | 7.43 / 6.84 / 6.18 | 6.26 / 6.66 / 5.88 |
-| `accent` on canvas / surface / raised | 6.88 / 6.34 / 5.73 | 6.18 / 6.57 / 5.80 |
-| `profit` on canvas / surface / raised | 7.93 / 7.31 / 6.60 | 5.11 / 5.43 / 4.79 |
-| `loss` on canvas / surface / raised | 5.97 / 5.50 / 4.97 | 5.78 / 6.15 / 5.43 |
-| `warn` on canvas / surface / raised | 9.84 / 9.07 / 8.19 | 5.85 / 6.21 / 5.48 |
-| `info` on canvas / surface / raised | 8.20 / 7.55 / 6.82 | 5.98 / 6.36 / 5.61 |
-| `on-accent` on `accent` (button label) | 6.88 | 6.57 |
-| `focus` on canvas / surface (focus ring) | 9.05 / 8.33 | 6.18 / 6.57 |
-| `line-strong` on canvas / surface / raised (input borders) | 4.06 / 3.74 / 3.38 | 3.56 / 3.78 / 3.34 |
+| `ink` on canvas / surface / raised | 15.77 / 13.94 / 12.44 | 17.83 / 19.44 / 16.60 |
+| `muted` on canvas / surface / raised | 7.80 / 6.90 / 6.15 | 7.17 / 7.81 / 6.67 |
+| `accent` on canvas / surface / raised | 11.55 / 10.21 / 9.11 | 5.99 / 6.53 / 5.57 |
+| `profit` on canvas / surface / raised | 8.26 / 7.30 / 6.51 | 4.98 / 5.43 / 4.64 |
+| `loss` on canvas / surface / raised | 6.43 / 5.69 / 5.07 | 5.17 / 5.63 / 4.81 |
+| `warn` on canvas / surface / raised | 15.73 / 13.91 / 12.41 | 5.28 / 5.75 / 4.91 |
+| `info` on canvas / surface / raised | 9.23 / 8.16 / 7.28 | 5.51 / 6.01 / 5.13 |
+| `on-accent` on `accent` (button label, current nav item) | 11.55 | 6.53 |
+| `focus` on canvas / surface (focus ring) | 11.55 / 10.21 | 5.99 / 6.53 |
+| `line-strong` on canvas / surface / raised (input borders) | 4.15 / 3.67 / 3.27 | 4.35 / 4.74 / 4.05 |
 
-`line` is only for decorative dividers (1.34 and 1.43), never for the edge of a control.
+`line` is only for decorative dividers (1.45 and 1.28 dark, 1.29 and 1.41 light), never for the edge of a control.
