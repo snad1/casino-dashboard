@@ -1,15 +1,19 @@
-"""The analytics api: the bot's report through the agent, history when the agent fails."""
+"""The analytics api: history while it is current, else the bot's report through the agent."""
 
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
+import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.analytics import INVALID_WINDOW
 from app.auth.models import Role
+from app.ingest.tailer import LIVE_DB
 from app.settings import Settings
-from tests.conftest import make_client
+from tests.conftest import make_client, run_in_session
 from tests.fake_agent import FakeAgent, fail, ok
 
 GROUP = {"sessions": 2, "bets": 300, "wins": 169, "losses": 131, "profit": 0.5, "wagered": 3.0}
@@ -148,3 +152,58 @@ def test_with_no_window_the_bot_is_asked_for_today_only(
         assert viewer.get(f"/wolfbet/analytics?{query}").status_code == 200, query
         assert fake_agent.calls[-1]["args"] == args, query
     assert viewer.get("/wolfbet/analytics?range=week").status_code == 422
+
+
+def _reconcile(settings: Settings, finished: datetime, lag_alert: bool = False) -> None:
+    """A wolfbet reconcile run that finished at `finished`, on a fresh live epoch."""
+
+    async def step(session: AsyncSession) -> None:
+        for table in ("reconcile_runs", "db_epochs"):
+            await session.execute(text(f"DELETE FROM {table} WHERE service = 'wolfbet'"))  # noqa: S608  # nosec B608: fixed table names
+        epoch = await session.scalar(
+            text(
+                "INSERT INTO db_epochs (service, source_path, inode, first_started_at)"
+                " VALUES ('wolfbet', :path, 1, :t) RETURNING epoch_id"
+            ),
+            {"path": f"/botdata/{LIVE_DB}", "t": finished},
+        )
+        await session.execute(
+            text(
+                "INSERT INTO reconcile_runs (service, epoch_id, kind, lo_id, hi_id, started_at,"
+                " finished_at, sessions_checked, mismatched, purged_upstream, persisting,"
+                " lag_rows, lag_seconds, lag_alert, details) VALUES ('wolfbet', :e, 'quick',"
+                " 0, 10, :t, :t, 1, 0, 0, 0, 0, 0.0, :a, '{}')"
+            ),
+            {"e": epoch, "t": finished, "a": lag_alert},
+        )
+        await session.commit()
+
+    run_in_session(settings, step)
+
+
+def test_current_history_answers_without_asking_the_bot(
+    control_settings: Settings, signed_in_as: Any, fake_agent: FakeAgent
+) -> None:
+    _reconcile(control_settings, datetime.now(UTC) - timedelta(minutes=5))
+    fake_agent.reply = _replying(REPORT)
+    response = _viewer(signed_in_as).get("/wolfbet/analytics?since=2098-01-01")
+    assert response.status_code == 200
+    assert response.json()["source"] == "history"
+    assert fake_agent.cmds() == []
+
+
+@pytest.mark.parametrize(
+    ("age", "lag_alert"), [(timedelta(hours=1), False), (timedelta(minutes=5), True)]
+)
+def test_history_that_may_be_behind_asks_the_bot(
+    control_settings: Settings,
+    signed_in_as: Any,
+    fake_agent: FakeAgent,
+    age: timedelta,
+    lag_alert: bool,
+) -> None:
+    _reconcile(control_settings, datetime.now(UTC) - age, lag_alert)
+    fake_agent.reply = _replying(REPORT)
+    response = _viewer(signed_in_as).get("/wolfbet/analytics?since=2098-02-01")
+    assert response.json()["source"] == "bot"
+    assert fake_agent.cmds() == ["wolfbet.analytics"]

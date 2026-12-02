@@ -860,9 +860,9 @@ export interface paths {
 		/**
 		 * Get Analytics
 		 * @description The report for sessions started in the window (a bare `until` date counts whole), from
-		 *     the bot for the current epoch, or from history for an archived `epoch` or one `key` (the
-		 *     bot cannot split by key). A lane-only user gets one of their lanes, never a report over
-		 *     others; a key-only user gets their keys' sessions, from history.
+		 *     history, or from the bot for the current epoch while history is behind (never for an
+		 *     archived `epoch` or one `key`: the bot cannot split by key). A lane-only user gets one of
+		 *     their lanes, never a report over others; a key-only user gets their keys' sessions.
 		 */
 		get: operations['get_analytics__service__analytics_get'];
 		put?: never;
