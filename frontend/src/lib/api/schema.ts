@@ -1647,6 +1647,28 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/{service}/daily': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Get Daily
+		 * @description Totals per day on the bot's clock for the last `days` days of the current epoch, oldest
+		 *     first and ending today, a day with no bets counted as zeros. A lane or key scope sees
+		 *     only its lanes' or keys' bets.
+		 */
+		get: operations['get_daily__service__daily_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/{service}/epochs': {
 		parameters: {
 			query?: never;
@@ -1830,6 +1852,28 @@ export interface paths {
 		 *     from the current epoch or `epoch`, cut to that epoch's whole buckets.
 		 */
 		get: operations['get_series__service__series_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/{service}/series/keys': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Get Key Series
+		 * @description Balance points `[t, value]` per casino account (key and currency), from the current
+		 *     epoch or `epoch`, cut to that epoch's whole buckets. A lane scope sees its lanes' keys;
+		 *     a key scope sees its keys, and its own lanes whatever key they bet with.
+		 */
+		get: operations['get_key_series__service__series_keys_get'];
 		put?: never;
 		post?: never;
 		delete?: never;
@@ -2364,12 +2408,30 @@ export interface components {
 			/** Lanes */
 			lanes: components['schemas']['SessionOut'][];
 		};
+		/** DailyOut */
+		DailyOut: {
+			/** Days */
+			days: components['schemas']['DayTotal'][];
+		};
 		/** DayRow */
 		DayRow: {
 			/** Day */
 			day: string;
 			/** Profit */
 			profit: number;
+		};
+		/** DayTotal */
+		DayTotal: {
+			/** Bets */
+			bets: number;
+			/** Day */
+			day: string;
+			/** Profit */
+			profit: number;
+			/** Wagered */
+			wagered: number;
+			/** Wins */
+			wins: number;
 		};
 		/** DiffRow */
 		DiffRow: {
@@ -2628,6 +2690,25 @@ export interface components {
 			rotated_at: string | null;
 			/** Used By Lanes */
 			used_by_lanes: number[];
+		};
+		/** KeySeries */
+		KeySeries: {
+			/** Currency */
+			currency: string;
+			/** Key */
+			key: string;
+			/** Points */
+			points: [string, number | null][];
+		};
+		/** KeySeriesOut */
+		KeySeriesOut: {
+			/**
+			 * Res
+			 * @enum {string}
+			 */
+			res: '1s' | '1m' | '1h' | '1d';
+			/** Series */
+			series: components['schemas']['KeySeries'][];
 		};
 		/** KeyWriteOut */
 		KeyWriteOut: {
@@ -6751,6 +6832,39 @@ export interface operations {
 			};
 		};
 	};
+	get_daily__service__daily_get: {
+		parameters: {
+			query?: {
+				days?: number;
+			};
+			header?: never;
+			path: {
+				service: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DailyOut'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
 	list_epochs__service__epochs_get: {
 		parameters: {
 			query?: never;
@@ -7070,6 +7184,42 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['SeriesOut'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	get_key_series__service__series_keys_get: {
+		parameters: {
+			query?: {
+				res?: ('1s' | '1m' | '1h' | '1d') | null;
+				from?: string | null;
+				to?: string | null;
+				epoch?: number | null;
+			};
+			header?: never;
+			path: {
+				service: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['KeySeriesOut'];
 				};
 			};
 			/** @description Validation Error */

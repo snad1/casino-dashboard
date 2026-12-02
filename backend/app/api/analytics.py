@@ -20,7 +20,7 @@ import csv
 import io
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo
@@ -51,6 +51,8 @@ from app.history.models import HistorySession
 
 BOT_SECONDS = 60.0
 HISTORY_SECONDS = 1.0
+DAILY_SECONDS = 5.0
+MAX_DAYS = 60
 BINS = 20
 INVALID_WINDOW = "That date range is not valid."
 _FORMULA = ("=", "+", "-", "@", "\t", "\r")
@@ -156,7 +158,9 @@ async def _bot_report(
         return None
 
 
-def _rollup_filter(window: SessionWindow, view: EpochView) -> tuple[str, dict[str, Any]]:
+def _rollup_filter(
+    window: SessionWindow, view: EpochView, lanes: Collection[int] | None = None
+) -> tuple[str, dict[str, Any]]:
     if not view.ids:
         return "false", {"tz": window.zone.key}
     conds = ["service = :service"]
@@ -177,6 +181,9 @@ def _rollup_filter(window: SessionWindow, view: EpochView) -> tuple[str, dict[st
     if window.lane is not None:
         conds.append("lane = :lane")
         params["lane"] = window.lane
+    if lanes is not None:
+        conds.append("lane = ANY(:lanes)")
+        params["lanes"] = sorted(lanes)
     return " AND ".join(conds), params
 
 
@@ -210,41 +217,69 @@ async def _bins(
     ]
 
 
-async def _key_hours_and_days(
-    db: AsyncSession, window: SessionWindow
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """The hourly and daily figures for one key, from the bets of that key's sessions: the
-    rollups are kept per lane, and a lane may have bet with another key before."""
-    join = (
-        "FROM bets b JOIN sessions s ON s.service = b.service AND s.epoch_id = b.epoch_id"
-        f" AND s.src_id = b.session_src_id WHERE {window.on('s.')} AND s.epoch_id = ANY(:epochs)"
-    )
-    params = {**window.params, "tz": window.zone.key}
-    hours = await _rows(
+async def _key_hours(db: AsyncSession, window: SessionWindow) -> list[dict[str, Any]]:
+    """The hourly figures for one key, from the bets of that key's sessions: the rollups are
+    kept per lane, and a lane may have bet with another key before."""
+    return await _rows(
         db,
         (
             "SELECT extract(hour FROM b.ts AT TIME ZONE :tz)::int AS hour,"  # noqa: S608  # nosec B608: fixed SQL, values are bound
             " count(*)::bigint AS bets, count(*) FILTER (WHERE b.state = 'win')::bigint AS wins,"
             " coalesce(sum(b.amount), 0) AS wagered, coalesce(sum(b.profit), 0) AS profit"
-            f" {join} GROUP BY 1 ORDER BY 1"
+            f" {_key_join(window)} GROUP BY 1 ORDER BY 1"
         ),
-        params,
+        {**window.params, "tz": window.zone.key},
     )
-    days = await _rows(
+
+
+def _key_join(window: SessionWindow) -> str:
+    """Bets of the window's sessions. A session's bets come after it starts, so the window's
+    start bounds the bets too and only the chunks from that day on are read."""
+    since = " AND b.ts >= :start" if window.start is not None else ""
+    return (
+        "FROM bets b JOIN sessions s ON s.service = b.service AND s.epoch_id = b.epoch_id"
+        f" AND s.src_id = b.session_src_id WHERE {window.on('s.')} AND s.epoch_id = ANY(:epochs)"
+        f"{since}"
+    )
+
+
+async def day_totals(
+    db: AsyncSession,
+    window: SessionWindow,
+    view: EpochView,
+    lanes: Collection[int] | None = None,
+) -> list[dict[str, Any]]:
+    """Bets, wins, wagered and profit per day on the bot's clock, oldest first: from the
+    hourly rollup, or for a key window from that key's sessions' bets."""
+    if window.keys is not None:
+        return await _rows(
+            db,
+            (
+                "SELECT (b.ts AT TIME ZONE :tz)::date AS day, count(*)::bigint AS bets,"  # nosec B608: fixed SQL, values are bound
+                " count(*) FILTER (WHERE b.state = 'win')::bigint AS wins,"
+                " coalesce(sum(b.amount), 0) AS wagered, coalesce(sum(b.profit), 0) AS profit"
+                f" {_key_join(window)} GROUP BY 1 ORDER BY 1"
+            ),
+            {**window.params, "tz": window.zone.key},
+        )
+    where, params = _rollup_filter(window, view, lanes)
+    return await _rows(
         db,
         (
-            "SELECT (b.ts AT TIME ZONE :tz)::date AS day,"  # nosec B608: fixed SQL, values are bound
-            f" coalesce(sum(b.profit), 0) AS profit {join} GROUP BY 1 ORDER BY 1"
+            "SELECT (bucket AT TIME ZONE :tz)::date AS day, sum(bets)::bigint AS bets,"  # noqa: S608  # nosec B608: fixed SQL, values are bound
+            " sum(wins)::bigint AS wins, coalesce(sum(wagered), 0) AS wagered,"
+            f" coalesce(sum(profit), 0) AS profit FROM bets_1h WHERE {where}"
+            " GROUP BY 1 ORDER BY 1"
         ),
         params,
     )
-    return hours, days
 
 
 async def chart_data(db: AsyncSession, window: SessionWindow, view: EpochView) -> Charts:
     if window.keys is not None:
-        hours, days = await _key_hours_and_days(db, window)
-        return await _charts(db, window, hours, days)
+        return await _charts(
+            db, window, await _key_hours(db, window), await day_totals(db, window, view)
+        )
     where, params = _rollup_filter(window, view)
     hours = await _rows(
         db,
@@ -256,16 +291,7 @@ async def chart_data(db: AsyncSession, window: SessionWindow, view: EpochView) -
         ),
         params,
     )
-    days = await _rows(
-        db,
-        (
-            "SELECT (bucket AT TIME ZONE :tz)::date AS day,"  # noqa: S608  # nosec B608: fixed SQL, values are bound
-            f" coalesce(sum(profit), 0) AS profit FROM bets_1h WHERE {where}"
-            " GROUP BY 1 ORDER BY 1"
-        ),
-        params,
-    )
-    return await _charts(db, window, hours, days)
+    return await _charts(db, window, hours, await day_totals(db, window, view))
 
 
 async def _charts(
@@ -330,6 +356,57 @@ async def get_analytics(
         zone=zone.key,
     )
     cache.put(cache_key, out, None if source == "bot" else HISTORY_SECONDS)
+    return out
+
+
+class DayTotal(BaseModel):
+    day: str
+    bets: int
+    wins: int
+    wagered: float
+    profit: float
+
+
+class DailyOut(BaseModel):
+    days: list[DayTotal]
+
+
+@router.get("/{service}/daily", response_model=DailyOut)
+async def get_daily(
+    service: ServiceName,
+    request: Request,
+    scope: Viewer,
+    db: Db,
+    days: Annotated[int, Query(ge=1, le=MAX_DAYS)] = 30,
+) -> BaseModel:
+    """Totals per day on the bot's clock for the last `days` days of the current epoch, oldest
+    first and ending today, a day with no bets counted as zeros. A lane or key scope sees
+    only its lanes' or keys' bets."""
+    if not registry.is_enabled(service):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_CONTROLLABLE)
+    cache, cache_key = _cache(request, scope, "daily_cache", DAILY_SECONDS)
+    if (hit := cache.get(cache_key)) is not None:
+        return hit
+    zone = ZoneInfo(request.app.state.host_tz)
+    today = datetime.now(zone).date()
+    first = today - timedelta(days=days - 1)
+    view = await epoch_view(db, service)
+    keys = scope.report_keys(None)
+    window = SessionWindow(
+        service, f"{first.isoformat()}T00:00:00", None, None, zone, view.ids, keys
+    )
+    found = {
+        row["day"]: row
+        for row in await day_totals(db, window, view, scope.lanes if keys is None else None)
+    }
+    empty = {"bets": 0, "wins": 0, "wagered": 0.0, "profit": 0.0}
+    out = DailyOut(
+        days=[
+            DayTotal.model_validate({**empty, **found.get(day, {}), "day": day.isoformat()})
+            for day in (first + timedelta(days=i) for i in range(days))
+        ]
+    )
+    cache.put(cache_key, out)
     return out
 
 

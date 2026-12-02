@@ -121,6 +121,17 @@ class SeriesOut(BaseModel):
     series: list[LaneSeries]
 
 
+class KeySeries(BaseModel):
+    key: str
+    currency: str
+    points: list[tuple[datetime, float | None]]
+
+
+class KeySeriesOut(BaseModel):
+    res: Resolution
+    series: list[KeySeries]
+
+
 class ReconcileOut(BaseModel):
     finished_at: datetime
     kind: str
@@ -536,6 +547,116 @@ async def series(
     return SeriesOut(
         res=chosen,
         series=[LaneSeries(lane=k, points=v) for k, v in sorted(by_lane.items())],
+    )
+
+
+_BALANCE_SQL = {
+    "1s": (
+        "SELECT time_bucket(INTERVAL '1 second', ts) AS t, lane,"
+        " last(balance_after, ts) AS balance FROM bets"
+        " WHERE service = :service AND ts >= :start AND ts < :end{lanes} GROUP BY 1, lane"
+    ),
+    "1m": (
+        "SELECT bucket AS t, lane, last_balance AS balance FROM bets_1m"
+        " WHERE service = :service AND bucket >= :start AND bucket < :end{lanes}"
+    ),
+    "1h": (
+        "SELECT bucket AS t, lane, last_balance AS balance FROM bets_1h"
+        " WHERE service = :service AND bucket >= :start AND bucket < :end{lanes}"
+    ),
+    "1d": (
+        "SELECT bucket AS t, lane, last_balance AS balance FROM bets_1d"
+        " WHERE service = :service AND bucket >= :start AND bucket < :end{lanes}"
+    ),
+}
+# Each lane bucket goes to the key of the latest session the lane started before the bucket
+# ends, the one that bet its last balance; an account's line is its highest lane balance,
+# as lanes on one key and currency read the same casino balance.
+_KEY_BALANCE_SQL = (
+    "WITH b AS ({buckets}), k AS (SELECT b.t, b.balance,"
+    " coalesce(s.key_ref, :main_key) AS key, lower(coalesce(s.currency, '')) AS currency, b.lane"
+    " FROM b CROSS JOIN LATERAL (SELECT key_ref, currency FROM sessions s"
+    " WHERE s.service = :service AND s.lane = b.lane AND s.epoch_id = ANY(:epochs)"
+    " AND s.started_at < b.t + :step ORDER BY s.started_at DESC LIMIT 1) s)"
+    " SELECT t, key, currency, max(balance) AS balance FROM k{scope}"
+    " GROUP BY t, key, currency ORDER BY key, currency, t"
+)
+
+
+@router.get("/series/keys", response_model=KeySeriesOut)
+async def get_key_series(
+    service: str,
+    request: Request,
+    scope: Viewer,
+    db: Db,
+    res: Resolution | None = None,
+    since: Annotated[datetime | None, Query(alias="from")] = None,
+    until: Annotated[datetime | None, Query(alias="to")] = None,
+    epoch: Annotated[int | None, Query(ge=1)] = None,
+) -> BaseModel:
+    """Balance points `[t, value]` per casino account (key and currency), from the current
+    epoch or `epoch`, cut to that epoch's whole buckets. A lane scope sees its lanes' keys;
+    a key scope sees its keys, and its own lanes whatever key they bet with."""
+    cache, key = _cache(request, scope)
+    if (hit := cache.get(key)) is not None:
+        return hit
+    end = until or datetime.now(UTC)
+    start = since or end - DEFAULT_RANGE
+    if start >= end:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, EMPTY_RANGE)
+    chosen = pick_resolution(end - start, res)
+    view = await epoch_view(db, service, epoch)
+    first, last = view.bounds(RESOLUTIONS[chosen])
+    start = max(start, first) if first else start
+    end = min(end, last) if last else end
+    if not view.ids or start >= end:
+        out = KeySeriesOut(res=chosen, series=[])
+    else:
+        out = await key_balances(db, service, view.ids, chosen, start, end, scope)
+    cache.put(key, out)
+    return out
+
+
+async def key_balances(
+    db: AsyncSession,
+    service: str,
+    epochs: list[int],
+    res: Resolution,
+    start: datetime,
+    end: datetime,
+    scope: LaneScope,
+) -> KeySeriesOut:
+    """Each account's balance per bucket over `[start, end)` within `epochs`."""
+    params: dict[str, Any] = {
+        "service": service,
+        "start": start,
+        "end": end,
+        "step": RESOLUTIONS[res],
+        "epochs": epochs,
+        "main_key": MAIN_KEY,
+    }
+    lanes = ""
+    where = ""
+    if scope.keys is not None:
+        where = " WHERE key = ANY(:keys) OR lane = ANY(:own)"
+        params |= {"keys": sorted(scope.keys), "own": sorted(scope.own_lanes)}
+    elif scope.lanes is not None:
+        lanes = " AND lane = ANY(:lanes)"
+        params["lanes"] = sorted(scope.lanes)
+    # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
+    statement = text(
+        _KEY_BALANCE_SQL.format(buckets=_BALANCE_SQL[res].format(lanes=lanes), scope=where)  # nosec B608: fixed SQL per resolution
+    )
+    rows = (await db.execute(statement, params)).all()
+    by_key: dict[tuple[str, str], list[tuple[datetime, float | None]]] = {}
+    for row in rows:
+        values = row._mapping
+        by_key.setdefault((values["key"], values["currency"]), []).append(
+            (values["t"], values["balance"])
+        )
+    return KeySeriesOut(
+        res=res,
+        series=[KeySeries(key=k, currency=c, points=points) for (k, c), points in by_key.items()],
     )
 
 
