@@ -97,7 +97,7 @@ test('the tape shows the newest bet first and keeps only visible rows in the pag
 	page
 }) => {
 	const socket = await rig(page);
-	await page.goto('/wolfbet');
+	await page.goto('/wolfbet/live');
 	const tape = page.getByRole('table', { name: 'Bet tape' });
 	await expect(page.getByRole('banner').getByRole('status')).toHaveText('Live');
 	await replay(socket(), 1, 100);
@@ -110,7 +110,7 @@ test('the tape shows the newest bet first and keeps only visible rows in the pag
 
 test('hovering pauses the tape and the new-rows button resumes it', async ({ page }) => {
 	const socket = await rig(page);
-	await page.goto('/wolfbet');
+	await page.goto('/wolfbet/live');
 	await expect(page.getByRole('banner').getByRole('status')).toHaveText('Live');
 	await replay(socket(), 1, 10);
 	const tape = page.getByRole('table', { name: 'Bet tape' });
@@ -124,7 +124,7 @@ test('hovering pauses the tape and the new-rows button resumes it', async ({ pag
 
 test("the chart's lane filter narrows the tape to one lane", async ({ page }) => {
 	const socket = await rig(page);
-	await page.goto('/wolfbet');
+	await page.goto('/wolfbet/live');
 	await expect(page.getByRole('banner').getByRole('status')).toHaveText('Live');
 	await replay(socket(), 1, 20);
 	await page.locator('#chart summary', { hasText: 'Lanes' }).click();
@@ -141,7 +141,7 @@ test("the chart's lane filter narrows the tape to one lane", async ({ page }) =>
 
 test('live sessions are pinned and a past session opens with its bets', async ({ page }) => {
 	await rig(page);
-	await page.goto('/wolfbet');
+	await page.goto('/wolfbet/live');
 	const sessions = page.getByRole('table', { name: 'Sessions' });
 	await expect(sessions.getByRole('row').first()).toContainText('#7 · Lane 1');
 	await expect(sessions.getByRole('row').first()).toContainText('Live');
@@ -153,7 +153,7 @@ test('live sessions are pinned and a past session opens with its bets', async ({
 
 test('a failed sessions load offers to try again', async ({ page }) => {
 	await rig(page, true);
-	await page.goto('/wolfbet');
+	await page.goto('/wolfbet/live');
 	await expect(page.getByRole('alert')).toContainText("Couldn't load sessions. Try again.");
 	await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
 });
@@ -162,7 +162,7 @@ test("a row's hover text gives the casino's result text when the bot sends one",
 	page
 }) => {
 	const socket = await rig(page);
-	await page.goto('/wolfbet');
+	await page.goto('/wolfbet/live');
 	await expect(page.getByRole('banner').getByRole('status')).toHaveText('Live');
 	const tape = [{ ...bet(1), result: 2.31, display: '2.31x' }, bet(2)];
 	socket().send(JSON.stringify({ op: 'tick', topic: 'svc:wolfbet', lanes: {}, tape }));

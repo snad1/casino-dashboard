@@ -141,7 +141,7 @@ test('leaving the logs page while following cancels the job', async ({ page }) =
 	await page.getByRole('button', { name: 'Follow' }).click();
 	await expect(page.getByText('Following new lines...')).toBeVisible();
 	await page
-		.locator('a:visible', { hasText: /^Live$/ })
+		.locator('a:visible', { hasText: /^\s*Live\s*$/ })
 		.first()
 		.click();
 	await expect.poll(() => posts.map((p) => p.path)).toContain(`/wolfbet/jobs/${JOB_ID}/cancel`);

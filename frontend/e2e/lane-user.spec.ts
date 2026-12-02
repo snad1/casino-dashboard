@@ -69,7 +69,7 @@ async function laneRig(page: Page, me: object = laneViewerMe) {
 
 test('a lane-only friend sees their lanes live and nothing service-wide', async ({ page }) => {
 	const { calls, topics } = await laneRig(page);
-	await page.goto('/wolfbet');
+	await page.goto('/wolfbet/live');
 	const lanes = page.getByRole('region', { name: 'Lanes' });
 	await expect(lanes.getByRole('heading', { name: /Lane 3/ })).toBeVisible();
 	await expect(lanes.getByRole('heading', { name: /Lane 12/ })).toBeVisible();
@@ -81,9 +81,10 @@ test('a lane-only friend sees their lanes live and nothing service-wide', async 
 
 	const nav = page.getByRole('navigation', { name: 'Main' });
 	if (await nav.isVisible()) {
-		await expect(nav.getByRole('link')).toHaveText(['Live', 'Analytics', 'Sessions']);
+		await expect(nav.getByRole('link')).toHaveText(['Overview', 'Live', 'Sessions']);
 	} else {
 		await expect(page.getByRole('navigation', { name: 'Tabs' }).getByRole('link')).toHaveText([
+			'Overview',
 			'Live',
 			'Sessions'
 		]);
@@ -111,7 +112,7 @@ test('the sessions and analytics pickers list only their lanes', async ({ page }
 	const sessionsLane = page.getByRole('combobox', { name: 'Lane' });
 	await expect(sessionsLane.locator('option')).toHaveText(['Lane 3', 'Lane 12']);
 
-	await page.goto('/wolfbet/analytics');
+	await page.goto('/wolfbet');
 	const analyticsLane = page.getByRole('combobox', { name: 'Lane' });
 	await expect(analyticsLane.locator('option')).toHaveText(['Lane 3', 'Lane 12']);
 	await expect.poll(() => asked).toContain('3');
@@ -138,7 +139,7 @@ test('a friend on a key reads every lane of that key, cut by the key', async ({ 
 	const sessionsLane = page.getByRole('combobox', { name: 'Lane' });
 	await expect(sessionsLane.locator('option')).toHaveText(['All lanes', 'Lane 8', 'Lane 9']);
 
-	await page.goto('/wolfbet/analytics');
+	await page.goto('/wolfbet');
 	const analyticsLane = page.getByRole('combobox', { name: 'Lane' });
 	await expect(analyticsLane.locator('option')).toHaveText(['All', 'Lane 8', 'Lane 9']);
 	await expect.poll(() => asked).toContain(null);

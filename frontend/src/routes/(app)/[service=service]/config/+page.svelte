@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Skeleton from '#ui/Skeleton';
 	import { onDestroy } from 'svelte';
 	import { page } from '$app/state';
 	import { ApiError, unwrap } from '#lib/api/client';
@@ -227,7 +228,7 @@
 		{#if loadError}
 			<Notice tone="error">{loadError}</Notice>
 		{:else if !config}
-			<p class="text-sm text-muted" role="status">Loading config...</p>
+			<Skeleton label="Loading config..." />
 		{:else}
 			{#if marks && applied.length}
 				<Notice tone="success">

@@ -94,7 +94,7 @@ async function rig(page: Page): Promise<() => WebSocketRoute> {
 
 test('each lane gets a card with its state, bet sizes and stop reason', async ({ page }) => {
 	await rig(page);
-	await page.goto('/wolfbet');
+	await page.goto('/wolfbet/live');
 	const cards = page.getByRole('article');
 	await expect(cards).toHaveCount(3);
 	const first = page.getByRole('article', { name: 'Lane 1' });
@@ -113,7 +113,7 @@ test('each lane gets a card with its state, bet sizes and stop reason', async ({
 
 test('the system panel shows host, units, drops and history lag', async ({ page }) => {
 	const socket = await rig(page);
-	await page.goto('/wolfbet');
+	await page.goto('/wolfbet/live');
 	await expect(page.getByRole('article', { name: 'Lane 1' })).toBeVisible();
 	socket().send(JSON.stringify(system(0)));
 	const host = page.getByRole('region', { name: 'Host' });
@@ -159,7 +159,7 @@ test('on a laptop the chart leads and session rows never run into each other', a
 			json: { items: [long(30), long(29), long(28)], next_cursor: null }
 		})
 	);
-	await page.goto('/wolfbet');
+	await page.goto('/wolfbet/live');
 	const sessions = page.getByRole('region', { name: 'Sessions' });
 	const rows = sessions.getByRole('row');
 	await expect(rows).toHaveCount(5);

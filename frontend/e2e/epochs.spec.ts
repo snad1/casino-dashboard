@@ -51,19 +51,19 @@ test('after a reset the dashboard starts empty, and a previous reset can be pick
 			return { status: 200, json: { items, next_cursor: null } };
 		}
 	});
-	await page.goto('/wolfbet');
+	await page.goto('/wolfbet/live');
 	const sessions = page.getByRole('region', { name: 'Sessions' });
 	await expect(sessions.getByText('No sessions since the last reset.')).toBeVisible();
 
 	const picker = page.getByLabel('Previous resets');
 	await expect(picker.getByRole('option')).toHaveText([/Since last reset/, /2026 - .*2026/]);
 	await picker.selectOption(String(ARCHIVED));
-	await expect(page).toHaveURL(`/wolfbet?epoch=${ARCHIVED}`);
+	await expect(page).toHaveURL(`/wolfbet/live?epoch=${ARCHIVED}`);
 	await expect(sessions.getByRole('link', { name: '#7 · Lane 1' })).toBeVisible();
 	await expect(page.getByText('Sessions and chart show a previous reset.')).toBeVisible();
 	expect(asked).toContain(String(ARCHIVED));
 
 	await picker.selectOption('');
-	await expect(page).toHaveURL('/wolfbet');
+	await expect(page).toHaveURL('/wolfbet/live');
 	await expect(sessions.getByText('No sessions since the last reset.')).toBeVisible();
 });

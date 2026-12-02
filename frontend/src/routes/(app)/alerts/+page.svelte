@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Skeleton from '#ui/Skeleton';
 	import { resolve } from '$app/paths';
 	import {
 		COOLDOWNS,
@@ -239,7 +240,7 @@
 		{#if loadError}
 			<Notice tone="error">{loadError}</Notice>
 		{:else if rules === null}
-			<p class="text-sm text-muted" aria-live="polite">Loading alerts...</p>
+			<Skeleton label="Loading alerts..." />
 		{/if}
 
 		{#if form}

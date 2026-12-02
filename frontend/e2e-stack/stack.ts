@@ -57,10 +57,10 @@ export async function signIn(page: Page, email = EMAIL): Promise<void> {
 	await expect(page.getByRole('banner').getByRole('status')).toHaveText('Live');
 }
 
-/** Open the WolfBet dashboard with an already signed-in state and wait for live data. */
+/** Open the WolfBet Live page with an already signed-in state and wait for live data. */
 export async function openDashboard(page: Page): Promise<void> {
-	await page.goto('/wolfbet');
-	await expect(page).toHaveURL(/\/wolfbet$/);
+	await page.goto('/wolfbet/live');
+	await expect(page).toHaveURL(/\/wolfbet\/live$/);
 	await expect(page.getByRole('banner').getByRole('status')).toHaveText('Live');
 }
 

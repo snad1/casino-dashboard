@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Skeleton from '#ui/Skeleton';
 	import { lanesOf } from '#lib/accounts';
 	import { keyFilter } from '#lib/key-filter.svelte';
 	import { page } from '$app/state';
@@ -157,7 +158,7 @@
 		{:else if loadError}
 			<Notice tone="error">{loadError}</Notice>
 		{:else if !config}
-			<p class="text-sm text-muted" role="status">Loading lanes...</p>
+			<Skeleton label="Loading lanes..." />
 		{:else}
 			<p class="mb-3 text-sm text-muted">
 				Now {config.lane_count} lane{config.lane_count === 1 ? '' : 's'}, split {config.lane_split}.

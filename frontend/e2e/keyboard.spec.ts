@@ -41,7 +41,9 @@ async function focused(page: Page): Promise<{ label: string; visible: boolean }>
 		const style = getComputedStyle(el);
 		const outline = style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0;
 		const ring = style.boxShadow !== 'none';
-		const label = (el.getAttribute('aria-label') ?? el.textContent ?? '').trim();
+		const label = (el.getAttribute('aria-label') ?? el.textContent ?? '')
+			.replace(/\s+/g, ' ')
+			.trim();
 		return { label: label || el.tagName.toLowerCase(), visible: outline || ring };
 	});
 }
@@ -49,11 +51,11 @@ async function focused(page: Page): Promise<{ label: string; visible: boolean }>
 test.describe('keyboard', () => {
 	test.skip(({ isMobile }) => isMobile, 'keyboard order is checked at desktop width');
 
-	test('Tab reaches skip link, nav, chart, tape and lane controls in order, always visibly', async ({
+	test('Tab reaches skip link, sidebar, profile, chart, tape and lane controls in order, always visibly', async ({
 		page
 	}) => {
 		await rig(page);
-		await page.goto('/wolfbet');
+		await page.goto('/wolfbet/live');
 		await expect(page.getByRole('article', { name: 'Lane 1' })).toBeVisible();
 		const seen: string[] = [];
 		for (let i = 0; i < 60; i += 1) {
@@ -65,14 +67,16 @@ test.describe('keyboard', () => {
 		}
 		const wanted = [
 			'Skip to content',
-			'Live totals',
-			'Sign out',
-			'Live',
+			'Overview',
+			'Collapse the sidebar',
+			'Profile and services',
 			'profit',
 			'0 new',
 			'Configure lane 1'
 		];
-		const order = wanted.map((want) => seen.findIndex((label) => label === want));
+		const order = wanted.map((want) =>
+			seen.findIndex((label) => label === want || label.endsWith(` ${want}`))
+		);
 		expect(
 			order.every((index) => index >= 0),
 			`focus order was: ${seen.join(' | ')}`
@@ -82,7 +86,7 @@ test.describe('keyboard', () => {
 
 	test('the skip link moves focus past the header', async ({ page }) => {
 		await rig(page);
-		await page.goto('/wolfbet');
+		await page.goto('/wolfbet/live');
 		await expect(page.getByRole('article', { name: 'Lane 1' })).toBeVisible();
 		await page.keyboard.press('Tab');
 		await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();

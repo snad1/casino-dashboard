@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Skeleton from '#ui/Skeleton';
 	import { resolve } from '$app/paths';
 	import type { Channels } from '#lib/alerts';
 	import { formatTime } from '#lib/analytics';
@@ -143,7 +144,7 @@
 	{#if loadError}
 		<Notice tone="error">{loadError}</Notice>
 	{:else if channels === null}
-		<p class="text-sm text-muted" aria-live="polite">Loading your settings...</p>
+		<Skeleton label="Loading your settings..." />
 	{:else}
 		<section class="rounded-lg border border-line bg-surface p-4" aria-labelledby="tg-title">
 			<h2 id="tg-title" class="font-semibold">Telegram</h2>
