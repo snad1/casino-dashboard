@@ -8,7 +8,7 @@ test('zooming the chart out loads older history', async ({ page, isMobile }) => 
 	test.skip(isMobile, 'wheel zoom is a desktop gesture');
 	const first = page.waitForRequest((r) => isSeries(r.url()));
 	await openDashboard(page);
-	const chart = page.getByRole('figure', { name: /Profit for all lanes/ });
+	const chart = page.getByRole('figure', { name: /Profit per lane/ });
 	await expect(chart).toBeVisible();
 	const firstFrom = fromOf((await first).url());
 	const older = page.waitForRequest((r) => isSeries(r.url()) && fromOf(r.url()) < firstFrom);
