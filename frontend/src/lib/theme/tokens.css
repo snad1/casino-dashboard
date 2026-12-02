@@ -4,31 +4,52 @@
  * rounded-md, font-mono) and never a literal value. Dark is the default; light follows the
  * system setting unless the page sets data-theme. Contrast ratios are listed in
  * docs/ux/patterns.md.
+ *
+ * Based on the Whissla design system: its gray ramp for the dark neutrals, Maven Pro for
+ * headings and Open Sans for text, 6/8/12 px radii and soft shadows. The primary is a mint
+ * green, kept apart from the profit green so an active button never reads as a gain.
+ * `series-1..8` colour one line per lane or account, in this fixed order.
  */
 
 @theme static {
-	--color-canvas: #0f1115;
-	--color-surface: #171a21;
-	--color-raised: #1f232c;
-	--color-line: #2c313c;
-	--color-line-strong: #6b7586;
-	--color-ink: #e6e8eb;
-	--color-muted: #9aa3b2;
-	--color-accent: #5b9cff;
-	--color-on-accent: #0f1115;
+	--color-canvas: #0b0b0b;
+	--color-surface: #1a1a1a;
+	--color-raised: #242424;
+	--color-line: #2e2e2e;
+	--color-line-strong: #737373;
+	--color-ink: #e6e6e6;
+	--color-muted: #a3a3a3;
+	--color-accent: #34e0a1;
+	--color-accent-hover: #2bbd87;
+	--color-accent-soft: #0e3a2b;
+	--color-on-accent: #0b0b0b;
 	--color-profit: #2fbf71;
-	--color-loss: #f0616d;
-	--color-warn: #e8b33a;
-	--color-info: #58b4e8;
-	--color-focus: #8ab4ff;
+	--color-profit-soft: #0f2e1d;
+	--color-loss: #ff5964;
+	--color-loss-soft: #45090d;
+	--color-warn: #ffe74c;
+	--color-info: #5db9ff;
+	--color-focus: #34e0a1;
+
+	--color-series-1: #3987e5;
+	--color-series-2: #d95926;
+	--color-series-3: #199e70;
+	--color-series-4: #c98500;
+	--color-series-5: #d55181;
+	--color-series-6: #0ca30c;
+	--color-series-7: #9085e9;
+	--color-series-8: #e66767;
 
 	--spacing: 0.25rem;
 
-	--radius-sm: 0.25rem;
+	--radius-sm: 0.375rem;
 	--radius-md: 0.5rem;
 	--radius-lg: 0.75rem;
 
-	--font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+	--shadow-soft: 0 4px 8px rgb(0 0 0 / 0.35);
+
+	--font-sans: 'Open Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+	--font-display: 'Maven Pro', 'Open Sans', ui-sans-serif, system-ui, sans-serif;
 	--font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
 
 	--text-xs: 0.75rem;
@@ -53,39 +74,65 @@
 @media (prefers-color-scheme: light) {
 	:root:not([data-theme='dark']) {
 		color-scheme: light;
-		--color-canvas: #f7f8fa;
+		--color-canvas: #f5f5f5;
 		--color-surface: #ffffff;
-		--color-raised: #eef1f5;
-		--color-line: #d3d8e0;
-		--color-line-strong: #7a8494;
-		--color-ink: #14171c;
-		--color-muted: #545d6b;
-		--color-accent: #2459b8;
+		--color-raised: #ededed;
+		--color-line: #d9d9d9;
+		--color-line-strong: #737373;
+		--color-ink: #0d0d0d;
+		--color-muted: #525252;
+		--color-accent: #086b4c;
+		--color-accent-hover: #065a40;
+		--color-accent-soft: #d8f5ea;
 		--color-on-accent: #ffffff;
 		--color-profit: #0f7a3c;
-		--color-loss: #b8293a;
-		--color-warn: #805a00;
-		--color-info: #11668c;
-		--color-focus: #2459b8;
+		--color-profit-soft: #dcf3e6;
+		--color-loss: #c0303c;
+		--color-loss-soft: #fde4e6;
+		--color-warn: #7a6400;
+		--color-info: #20679e;
+		--color-focus: #086b4c;
+		--color-series-1: #2a78d6;
+		--color-series-2: #eb6834;
+		--color-series-3: #1baf7a;
+		--color-series-4: #eda100;
+		--color-series-5: #e87ba4;
+		--color-series-6: #008300;
+		--color-series-7: #6250d6;
+		--color-series-8: #e34948;
+		--shadow-soft: 0 4px 8px rgb(0 0 0 / 0.08);
 	}
 }
 
 :root[data-theme='light'] {
 	color-scheme: light;
-	--color-canvas: #f7f8fa;
+	--color-canvas: #f5f5f5;
 	--color-surface: #ffffff;
-	--color-raised: #eef1f5;
-	--color-line: #d3d8e0;
-	--color-line-strong: #7a8494;
-	--color-ink: #14171c;
-	--color-muted: #545d6b;
-	--color-accent: #2459b8;
+	--color-raised: #ededed;
+	--color-line: #d9d9d9;
+	--color-line-strong: #737373;
+	--color-ink: #0d0d0d;
+	--color-muted: #525252;
+	--color-accent: #086b4c;
+	--color-accent-hover: #065a40;
+	--color-accent-soft: #d8f5ea;
 	--color-on-accent: #ffffff;
 	--color-profit: #0f7a3c;
-	--color-loss: #b8293a;
-	--color-warn: #805a00;
-	--color-info: #11668c;
-	--color-focus: #2459b8;
+	--color-profit-soft: #dcf3e6;
+	--color-loss: #c0303c;
+	--color-loss-soft: #fde4e6;
+	--color-warn: #7a6400;
+	--color-info: #20679e;
+	--color-focus: #086b4c;
+	--color-series-1: #2a78d6;
+	--color-series-2: #eb6834;
+	--color-series-3: #1baf7a;
+	--color-series-4: #eda100;
+	--color-series-5: #e87ba4;
+	--color-series-6: #008300;
+	--color-series-7: #6250d6;
+	--color-series-8: #e34948;
+	--shadow-soft: 0 4px 8px rgb(0 0 0 / 0.08);
 }
 
 @media (prefers-reduced-motion: reduce) {
