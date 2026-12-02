@@ -5,6 +5,11 @@ Each run compares `count(*)`, `sum(profit)` and `sum(amount)` per session for be
 their way are never reported missing. A quick run starts where the previous run stopped
 (and rechecks what it flagged); a full run, once a day, starts at 0.
 
+Only ids SQLite still holds are compared: the bot purges its oldest bets first, so every
+session with Timescale bets below SQLite's lowest id is counted as purged upstream in one
+query. Sessions are compared a batch at a time, so memory follows the batch size and not the
+hundreds of thousands of sessions a busy bot keeps in Timescale.
+
 Both sides sum exact decimals: SQLite floats are taken at their shortest repr, Postgres
 floats through `::text`, which prints the same shortest form. The bot purges its oldest bets
 first, so when SQLite holds fewer rows than Timescale and the remaining tail matches, the
@@ -36,6 +41,9 @@ BOT_CONFIG = registry.KNOWN["wolfbet"].files.config
 DEFAULT_PURGE_DAYS = 3
 FULL_EVERY = timedelta(hours=24)
 CHUNK_IDS = 50_000
+SESSION_BATCH = 5_000
+# Session ids are integers; these stand for "no lower bound" and "no upper bound".
+NO_SESSION_BELOW, NO_SESSION_ABOVE = -(2**63), 2**63 - 1
 TOLERANCE = Decimal("1e-12")
 MAX_DETAILS = 100
 
@@ -48,7 +56,7 @@ def _decimal(value: Any) -> Decimal:
     return Decimal(0) if value is None else Decimal(repr(value))
 
 
-@dataclass
+@dataclass(slots=True)
 class Totals:
     count: int = 0
     profit: Decimal = field(default_factory=Decimal)
@@ -126,19 +134,22 @@ class Reconciler:
         )
         kind, lo, previously_flagged = await self._range(epoch_id, started)
         sqlite_min, sqlite_max, newest_ts = await self._read(_bounds)
-        local = await self._sqlite_totals(max(lo, (sqlite_min or 1) - 1), hi)
-        remote = await self._timescale_totals(epoch_id, lo, hi)
+        kept = hi if sqlite_min is None else min(hi, max(lo, sqlite_min - 1))
 
-        verdicts: dict[Any, tuple[str, Totals, Totals]] = {}
-        for session in local.keys() | remote.keys():
-            mine, theirs = local.get(session, Totals()), remote.get(session, Totals())
-            verdicts[session] = (
-                await self._verdict(epoch_id, session, hi, mine, theirs),
-                mine,
-                theirs,
-            )
-        flagged = {s: v for s, v in verdicts.items() if v[0] != OK}
+        checked = 0
+        flagged: dict[Any, tuple[str, Totals, Totals]] = {}
+        for batch in await self._session_batches(kept, hi):
+            local = await self._sqlite_totals(kept, hi, batch)
+            remote = await self._timescale_totals(epoch_id, kept, hi, batch)
+            for session in local.keys() | remote.keys():
+                mine, theirs = local.get(session, Totals()), remote.get(session, Totals())
+                status = await self._verdict(epoch_id, session, hi, mine, theirs)
+                checked += 1
+                if status != OK:
+                    flagged[session] = (status, mine, theirs)
         mismatched = {s for s, v in flagged.items() if v[0] == MISMATCH}
+        purged = len(flagged) - len(mismatched)
+        purged += await self._purged_below(epoch_id, lo, kept, mismatched)
 
         lag_rows = max((sqlite_max or 0) - hi, 0)
         lag_seconds = 0.0
@@ -176,9 +187,9 @@ class Reconciler:
             "hi_id": hi,
             "started_at": started,
             "finished_at": datetime.now(UTC),
-            "sessions_checked": len(verdicts),
+            "sessions_checked": checked,
             "mismatched": len(mismatched),
-            "purged_upstream": len(flagged) - len(mismatched),
+            "purged_upstream": purged,
             "persisting": len(mismatched & previously_flagged),
             "lag_rows": lag_rows,
             "lag_seconds": lag_seconds,
@@ -234,29 +245,80 @@ class Reconciler:
             lo = min(lo, int(recheck_from))
         return "quick", lo, flagged
 
-    async def _sqlite_totals(self, lo: int, hi: int) -> dict[Any, Totals]:
+    async def _session_batches(self, lo: int, hi: int) -> list[tuple[int, int] | None]:
+        """Consecutive session-id ranges of about `SESSION_BATCH` sessions, then `None` for bets
+        with no session. The ranges leave no gap and have no outer bound, so a session that only
+        Timescale holds still lands in one of them."""
+        ids: set[int] = set()
+        start = lo
+        while start < hi:
+            end = min(start + CHUNK_IDS, hi)
+            ids.update(await self._read(partial(_session_ids_between, lo=start, hi=end)))
+            start = end
+        uppers = sorted(ids)[SESSION_BATCH - 1 :: SESSION_BATCH]
+        bounds = [NO_SESSION_BELOW, *(u for u in uppers if u < NO_SESSION_ABOVE)]
+        ranges: list[tuple[int, int] | None] = list(
+            zip(bounds, [*bounds[1:], NO_SESSION_ABOVE], strict=True)
+        )
+        return [*ranges, None]
+
+    async def _sqlite_totals(
+        self, lo: int, hi: int, sessions: tuple[int, int] | None
+    ) -> dict[Any, Totals]:
         totals: dict[Any, Totals] = {}
         start = lo
         while start < hi:
             end = min(start + CHUNK_IDS, hi)
-            rows = await self._read(partial(_bets_between, lo=start, hi=end))
+            rows = await self._read(partial(_bets_between, lo=start, hi=end, sessions=sessions))
             for bet_id, session, profit, amount in rows:
                 totals.setdefault(session, Totals()).add(bet_id, profit, amount)
             start = end
         return totals
 
-    async def _timescale_totals(self, epoch_id: int, lo: int, hi: int) -> dict[Any, Totals]:
-        rows = await self.db.fetch(
-            "SELECT session_src_id, count(*), sum(profit::text::numeric),"
-            " sum(amount::text::numeric), min(src_id) FROM bets"
-            " WHERE service = $1 AND epoch_id = $2 AND src_id > $3 AND src_id <= $4"
-            " GROUP BY session_src_id",
+    async def _timescale_totals(
+        self, epoch_id: int, lo: int, hi: int, sessions: tuple[int, int] | None
+    ) -> dict[Any, Totals]:
+        if sessions is None:
+            rows = await self.db.fetch(
+                "SELECT session_src_id, count(*), sum(profit::text::numeric),"
+                " sum(amount::text::numeric), min(src_id) FROM bets"
+                " WHERE service = $1 AND epoch_id = $2 AND src_id > $3 AND src_id <= $4"
+                " AND session_src_id IS NULL GROUP BY session_src_id",
+                self.service,
+                epoch_id,
+                lo,
+                hi,
+            )
+        else:
+            rows = await self.db.fetch(
+                "SELECT session_src_id, count(*), sum(profit::text::numeric),"
+                " sum(amount::text::numeric), min(src_id) FROM bets"
+                " WHERE service = $1 AND epoch_id = $2 AND src_id > $3 AND src_id <= $4"
+                " AND session_src_id > $5 AND session_src_id <= $6 GROUP BY session_src_id",
+                self.service,
+                epoch_id,
+                lo,
+                hi,
+                *sessions,
+            )
+        return {r[0]: Totals(r[1], r[2] or Decimal(0), r[3] or Decimal(0), r[4]) for r in rows}
+
+    async def _purged_below(self, epoch_id: int, lo: int, kept: int, mismatched: set[Any]) -> int:
+        """Sessions with bets in `(lo, kept]`, which SQLite no longer holds; a session already
+        counted as mismatched is not counted again."""
+        if kept <= lo:
+            return 0
+        row = await self.db.fetchrow(
+            "SELECT count(DISTINCT session_src_id),"
+            " count(DISTINCT session_src_id) FILTER (WHERE session_src_id = ANY($5::bigint[]))"
+            " FROM bets WHERE service = $1 AND epoch_id = $2 AND src_id > $3 AND src_id <= $4",
             self.service,
             epoch_id,
             lo,
-            hi,
+            kept,
+            [s for s in mismatched if s is not None],
         )
-        return {r[0]: Totals(r[1], r[2] or Decimal(0), r[3] or Decimal(0), r[4]) for r in rows}
+        return int(row[0]) - int(row[1])
 
     async def _verdict(
         self, epoch_id: int, session: Any, hi: int, mine: Totals, theirs: Totals
@@ -292,8 +354,25 @@ def _bounds(connection: sqlite3.Connection) -> tuple[int | None, int | None, str
     return low, high, newest[0] if newest else None
 
 
-def _bets_between(connection: sqlite3.Connection, lo: int, hi: int) -> list[tuple[Any, ...]]:
+def _bets_between(
+    connection: sqlite3.Connection, lo: int, hi: int, sessions: tuple[int, int] | None
+) -> list[tuple[Any, ...]]:
+    if sessions is None:
+        return connection.execute(
+            "SELECT id, session_id, profit, amount FROM bets"
+            " WHERE id > ? AND id <= ? AND session_id IS NULL",
+            (lo, hi),
+        ).fetchall()
     return connection.execute(
-        "SELECT id, session_id, profit, amount FROM bets WHERE id > ? AND id <= ? ORDER BY id",
+        "SELECT id, session_id, profit, amount FROM bets"
+        " WHERE id > ? AND id <= ? AND session_id > ? AND session_id <= ?",
+        (lo, hi, *sessions),
+    ).fetchall()
+
+
+def _session_ids_between(connection: sqlite3.Connection, lo: int, hi: int) -> list[int]:
+    rows = connection.execute(
+        "SELECT DISTINCT session_id FROM bets WHERE id > ? AND id <= ? AND session_id IS NOT NULL",
         (lo, hi),
     ).fetchall()
+    return [row[0] for row in rows]
