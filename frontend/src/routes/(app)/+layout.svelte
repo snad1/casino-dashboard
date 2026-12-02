@@ -156,7 +156,7 @@
 						<a
 							href={link.href}
 							aria-current={current(link.href)}
-							class="flex min-h-11 items-center rounded-md px-3 text-sm text-muted hover:bg-raised hover:text-ink aria-[current=page]:bg-raised aria-[current=page]:text-ink"
+							class="flex min-h-11 items-center rounded-md px-3 text-sm text-muted hover:bg-raised hover:text-ink aria-[current=page]:bg-accent aria-[current=page]:font-semibold aria-[current=page]:text-on-accent"
 							>{link.label}</a
 						>
 					</li>
@@ -184,7 +184,7 @@
 					<a
 						href={tab.href}
 						aria-current={current(tab.href)}
-						class="flex min-h-14 items-center justify-center text-sm text-muted aria-[current=page]:text-ink"
+						class="flex min-h-14 items-center justify-center text-sm text-muted aria-[current=page]:font-semibold aria-[current=page]:text-accent"
 						>{tab.label}</a
 					>
 				</li>

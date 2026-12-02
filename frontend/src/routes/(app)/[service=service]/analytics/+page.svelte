@@ -30,6 +30,7 @@
 	import { laneLabel } from '#lib/lanes';
 	import { liveFor } from '#lib/live/index';
 	import Notice from '#ui/Notice';
+	import StatCard from '#ui/StatCard';
 
 	const service = $derived(page.params.service ?? '');
 	const ownLanes = $derived(laneScope(session.me, 'view', service));
@@ -210,7 +211,7 @@
 
 	<form
 		onsubmit={apply}
-		class="flex flex-wrap items-end gap-3 rounded-lg border border-line bg-surface p-4"
+		class="flex flex-wrap items-end gap-3 rounded-lg border border-line bg-surface p-4 shadow-soft"
 	>
 		<label class="flex flex-col gap-1 text-sm font-medium">
 			From
@@ -285,15 +286,30 @@
 
 	{#if report && life}
 		<section
-			class="rounded-lg border border-line bg-surface p-4"
+			class="rounded-lg border border-line bg-surface p-4 shadow-soft"
 			aria-labelledby="overall-title"
 			aria-busy={loading}
 		>
-			<h2 id="overall-title" class="font-semibold">Overall</h2>
+			<h2 id="overall-title" class="text-base font-semibold text-ink">Overall</h2>
 			{#if life.sessions_total === 0}
 				<p class="mt-2 text-sm text-muted">No sessions in this range.</p>
 			{:else}
-				<dl class="mt-3 grid grid-cols-[max-content_1fr] gap-x-6 gap-y-1 text-sm">
+				{@const pl = life.profit_total ?? 0}
+				<div class="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
+					<StatCard
+						label="Total P/L"
+						value={signed(life.profit_total)}
+						tone={pl < 0 ? 'loss' : pl > 0 ? 'profit' : 'plain'}
+					/>
+					<StatCard label="Win rate" value="{(life.win_rate_pct ?? 0).toFixed(1)}%" />
+					<StatCard
+						label="Total bets"
+						value={formatCount(life.bets_total)}
+						hint="W: {formatCount(life.wins_total)} L: {formatCount(life.losses_total)}"
+					/>
+					<StatCard label="Total wagered" value={amount(life.wagered_total)} />
+				</div>
+				<dl class="mt-4 grid grid-cols-[max-content_1fr] gap-x-6 gap-y-1 text-sm">
 					{#if report.span.first}
 						<dt class="text-muted">Time range</dt>
 						<dd class="font-mono">
@@ -310,20 +326,6 @@
 					<dd class="font-mono tabular-nums">{formatCount(life.sessions_in_profit)}</dd>
 					<dt class="text-muted">Sessions in loss</dt>
 					<dd class="font-mono tabular-nums">{formatCount(life.sessions_in_loss)}</dd>
-					<dt class="text-muted">Total bets</dt>
-					<dd class="font-mono tabular-nums">
-						{formatCount(life.bets_total)} W: {formatCount(life.wins_total)} L: {formatCount(
-							life.losses_total
-						)}
-					</dd>
-					<dt class="text-muted">Win rate</dt>
-					<dd class="font-mono tabular-nums">{(life.win_rate_pct ?? 0).toFixed(1)}%</dd>
-					<dt class="text-muted">Total wagered</dt>
-					<dd class="font-mono tabular-nums">{amount(life.wagered_total)}</dd>
-					<dt class="text-muted">Total P/L</dt>
-					<dd class="font-mono tabular-nums {tone(life.profit_total)}">
-						{signed(life.profit_total)}
-					</dd>
 					<dt class="text-muted">Best session</dt>
 					<dd class="font-mono tabular-nums">{signed(life.best_profit)}</dd>
 					<dt class="text-muted">Worst session</dt>
@@ -343,7 +345,7 @@
 				<!-- A table that scrolls sideways must take focus so a keyboard can scroll it. -->
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 				<section
-					class="overflow-x-auto rounded-lg border border-line bg-surface p-4"
+					class="overflow-x-auto rounded-lg border border-line bg-surface p-4 shadow-soft"
 					aria-label={group.title}
 					tabindex="0"
 				>
@@ -381,7 +383,7 @@
 				<!-- A table that scrolls sideways must take focus so a keyboard can scroll it. -->
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 				<section
-					class="overflow-x-auto rounded-lg border border-line bg-surface p-4"
+					class="overflow-x-auto rounded-lg border border-line bg-surface p-4 shadow-soft"
 					aria-label={top.title}
 					tabindex="0"
 				>
@@ -468,8 +470,11 @@
 		</div>
 	{/if}
 
-	<section class="rounded-lg border border-line bg-surface p-4" aria-labelledby="export-title">
-		<h2 id="export-title" class="font-semibold">Export this range</h2>
+	<section
+		class="rounded-lg border border-line bg-surface p-4 shadow-soft"
+		aria-labelledby="export-title"
+	>
+		<h2 id="export-title" class="text-base font-semibold text-ink">Export this range</h2>
 		<p class="mt-1 text-sm text-muted">
 			The sessions in this range from the dashboard's history copy. For the bot's own export format,
 			use
