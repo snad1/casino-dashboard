@@ -69,7 +69,7 @@ const SESSIONS = {
 	peak_bps: 23,
 	peak_bpm: 64
 };
-const answer = (source = 'bot') => ({
+const answer = (source = 'history') => ({
 	status: 200,
 	json: { source, report: REPORT, charts: CHARTS, sessions: SESSIONS, zone: 'Europe/Berlin' }
 });
@@ -119,10 +119,12 @@ test('the report shows formatted like the bot and Apply filters by URL', async (
 	await expect.poll(() => urls.at(-1)?.search).toBe(`?${query}`);
 });
 
-test('a history answer says the bot was unreachable', async ({ page }) => {
-	await rig(page, viewerMe, () => answer('history'));
+test('a bot answer says history is catching up', async ({ page }) => {
+	await rig(page, viewerMe, () => answer('bot'));
 	await page.goto('/wolfbet/analytics');
-	await expect(page.getByText('Bot unreachable: numbers rebuilt from history.')).toBeVisible();
+	await expect(
+		page.getByText('History is catching up: these figures come from the bot.')
+	).toBeVisible();
 	await expect(page.getByRole('region', { name: 'Overall' })).toContainText('49.0%');
 });
 
@@ -155,12 +157,12 @@ test('the page opens on today and All time asks for every session', async ({ pag
 	await expect(page.getByLabel('From', { exact: true })).toHaveValue('');
 });
 
-test('a key read from history is not called unreachable', async ({ page }) => {
+test('a history answer carries no note', async ({ page }) => {
 	await page.addInitScript(() => localStorage.setItem('casino.key.wolfbet', 'lakai'));
-	await rig(page, viewerMe, () => answer('history'));
+	await rig(page, viewerMe);
 	await page.goto('/wolfbet/analytics');
-	await expect(page.getByText('Numbers for this key, from history.')).toBeVisible();
-	await expect(page.getByText('Bot unreachable')).toHaveCount(0);
+	await expect(page.getByRole('region', { name: 'Overall' })).toContainText('49.0%');
+	await expect(page.getByText('History is catching up')).toHaveCount(0);
 });
 
 test('a refused range shows the api message', async ({ page }) => {

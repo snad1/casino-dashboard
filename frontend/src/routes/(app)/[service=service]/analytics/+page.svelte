@@ -274,14 +274,8 @@
 		<p class="text-sm text-muted" aria-live="polite">Loading analytics...</p>
 	{/if}
 
-	{#if data?.source === 'history'}
-		<Notice
-			>{key
-				? 'Numbers for this key, from history.'
-				: filter.epoch !== null
-					? 'Numbers from a previous reset, from history.'
-					: 'Bot unreachable: numbers rebuilt from history.'}</Notice
-		>
+	{#if data?.source === 'bot'}
+		<Notice>History is catching up: these figures come from the bot.</Notice>
 	{/if}
 
 	{#if report && life}
