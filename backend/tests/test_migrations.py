@@ -98,3 +98,21 @@ def test_auth_round_trip_keeps_services(migrated: Settings) -> None:
     assert not AUTH_TABLES & tables
     command.upgrade(config, "head")
     assert AUTH_TABLES <= _on_connection(migrated, _tables)
+
+
+def _compress_after(connection: Connection) -> str:
+    query = text(
+        "SELECT config->>'compress_after' FROM timescaledb_information.jobs"
+        " WHERE hypertable_name = 'bets' AND proc_name = 'policy_compression'"
+    )
+    found: str = connection.execute(query).scalar_one()
+    return found
+
+
+def test_bet_chunks_compress_after_three_days_and_back(migrated: Settings) -> None:
+    config = alembic_config(migrated)
+    assert _on_connection(migrated, _compress_after) == "3 days"
+    command.downgrade(config, "0024")
+    assert _on_connection(migrated, _compress_after) == "7 days"
+    command.upgrade(config, "head")
+    assert _on_connection(migrated, _compress_after) == "3 days"

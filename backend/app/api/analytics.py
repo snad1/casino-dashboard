@@ -1,15 +1,14 @@
-"""Analytics for a date range and lane: the bot's own report plus breakdown charts.
+"""Analytics for a date range and lane: the report plus breakdown charts.
 
 With no dates and no archived epoch the window is today from 00:00 on the bot's clock, so
 opening the page does not scan the whole reset; `range=all` asks for every session.
 
-The report is the bot's `--analytics --json`, read through the host agent and kept 60 s,
-so every screen shows the numbers `wolfctl analytics` prints. When the agent is down,
-slow or answers with something that is not a valid report, the same report is rebuilt
-from the history copy and marked `source: "history"`; it is kept only a second so the
-bot's numbers come back as soon as the agent does. Charts always come from history: hour
-of day and daily ups and downs from the hourly rollup over every epoch, profit and length
-distributions from the sessions the report counts.
+The report is rebuilt from the history copy, which answers in milliseconds, and marked
+`source: "history"`. Only while history may be behind (no reconcile run in the last half
+hour, or one that flags ingest lag) is the bot's `--analytics --json` asked through the host
+agent instead, kept 60 s and marked `source: "bot"`; the bot scans its whole database for it.
+Charts always come from history: hour of day and daily ups and downs from the hourly rollup
+over every epoch, profit and length distributions from the sessions the report counts.
 
 The export is the sessions of that window from the history copy, as CSV or JSON, for
 operators: the bot's own export can't filter by date or lane, so this one has the
@@ -21,7 +20,7 @@ import io
 import json
 import re
 from collections.abc import Collection, Sequence
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo
 
@@ -43,7 +42,7 @@ from app.adapters.wolfbet.analytics import (
 from app.adapters.wolfbet.control import LANE_ID_MAX
 from app.agent_client import AgentError
 from app.api.control import NOT_CONTROLLABLE, ServiceName, agent_or_error
-from app.api.history import KEY_ID, SessionDetail, _cache, _session_out
+from app.api.history import KEY_ID, SessionDetail, _cache, _session_out, latest_reconcile
 from app.auth.permissions import LaneScope, Perm, scoped
 from app.db.engine import get_session
 from app.history.epochs import EpochView, epoch_view
@@ -52,6 +51,8 @@ from app.history.models import HistorySession
 BOT_SECONDS = 60.0
 HISTORY_SECONDS = 1.0
 DAILY_SECONDS = 5.0
+# Reconcile runs every 15 min; two missed runs mean history may be behind the bot.
+HISTORY_FRESH = timedelta(minutes=30)
 MAX_DAYS = 60
 BINS = 20
 INVALID_WINDOW = "That date range is not valid."
@@ -156,6 +157,17 @@ async def _bot_report(
     except ValidationError:
         log.warning("analytics reply did not match the schema")
         return None
+
+
+async def _history_is_current(db: AsyncSession, service: str) -> bool:
+    """Whether history can stand in for the bot: its newest reconcile run is recent and does
+    not flag ingest lag. The bot's own report scans its whole database and takes seconds."""
+    run = await latest_reconcile(db, service)
+    return (
+        run is not None
+        and not run.lag_alert
+        and datetime.now(UTC) - run.finished_at < HISTORY_FRESH
+    )
 
 
 def _rollup_filter(
@@ -326,9 +338,9 @@ async def get_analytics(
     every: Annotated[Literal["all"] | None, Query(alias="range")] = None,
 ) -> BaseModel:
     """The report for sessions started in the window (a bare `until` date counts whole), from
-    the bot for the current epoch, or from history for an archived `epoch` or one `key` (the
-    bot cannot split by key). A lane-only user gets one of their lanes, never a report over
-    others; a key-only user gets their keys' sessions, from history."""
+    history, or from the bot for the current epoch while history is behind (never for an
+    archived `epoch` or one `key`: the bot cannot split by key). A lane-only user gets one of
+    their lanes, never a report over others; a key-only user gets their keys' sessions."""
     if not registry.is_enabled(service):
         raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_CONTROLLABLE)
     lane = scope.one(lane)
@@ -344,7 +356,8 @@ async def get_analytics(
     view = await epoch_view(db, service, epoch)
     keys = scope.report_keys(key)
     window = SessionWindow(service, since, until, lane, zone, view.ids, keys)
-    report = await _bot_report(request, service, args) if epoch is None and keys is None else None
+    asks_bot = epoch is None and keys is None and not await _history_is_current(db, service)
+    report = await _bot_report(request, service, args) if asks_bot else None
     source: Literal["bot", "history"] = "bot" if report is not None else "history"
     if report is None:
         report = await history_report(db, window)
