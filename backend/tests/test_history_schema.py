@@ -110,7 +110,7 @@ def test_bets_is_compressed_hypertable_without_retention(on_db: Run) -> None:
                 " WHERE hypertable_name = 'bets'"
             )
         ).all()
-        assert [tuple(j) for j in jobs] == [("policy_compression", "7 days")]
+        assert [tuple(j) for j in jobs] == [("policy_compression", "3 days")]
 
     on_db(check)
 
