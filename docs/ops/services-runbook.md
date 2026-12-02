@@ -82,6 +82,8 @@ systemctl restart casino-agent           # bots keep betting; only the agent res
 
 Paths must be absolute; the agent refuses to start otherwise and names the variable.
 
+Add the service to the env file only after the agent code that has its module is on the VPS (`git pull` in `/root/casino-dashboard`): an agent restart with an unknown service fails.
+
 ### 5. The dashboard shows the service (needs the service registry, the switcher and an adapter for this bot)
 
 In Coolify (app `hrrxmud5u4rwmjyilbqwryib`), add the service to the env and deploy:
@@ -129,11 +131,11 @@ Tick a cell when the step is done on the VPS.
 
 | Step | goated | CryptoGames | DuckDice | Shuffle | Stake |
 |---|---|---|---|---|---|
-| 1 Bot up to date | 2026-11-27 | | | | |
-| 2 Keys in the vault | 2026-11-27 | | | | |
-| 3 Events | 2026-11-27 | | | | |
-| 4 Agent | 2026-11-27 | | | | |
-| 5 Dashboard | 2026-11-27 | | | | |
-| 6 Updates | 2026-11-27 | | | | |
-| 7 Check | open: tape and Stop/Start lane 2 | | | | |
+| 1 Bot up to date | 2026-11-27 | 2026-12-02 | | | |
+| 2 Keys in the vault | 2026-11-27 | 2026-12-02 | | | |
+| 3 Events | 2026-11-27 | 2026-12-02 | | | |
+| 4 Agent | 2026-11-27 | 2026-12-02 | | | |
+| 5 Dashboard | 2026-11-27 | 2026-12-02 | | | |
+| 6 Updates | 2026-11-27 | 2026-12-02 | | | |
+| 7 Check | open: tape and Stop/Start lane 2 | 2026-12-02 | | | |
 | 8 Stake extras | n/a | n/a | n/a | n/a | |
