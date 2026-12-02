@@ -89,7 +89,7 @@ test('the chart loads the last hour per lane and switches to account balances an
 	page
 }) => {
 	const { queries } = await chartRig(page);
-	await page.goto('/wolfbet');
+	await page.goto('/wolfbet/live');
 	const chart = page.getByRole('figure', { name: /Profit per lane, last 1h/ });
 	await expect(chart).toHaveAccessibleName(/total \+0\.55/);
 	await expect(page.getByTitle('Resolution')).toHaveText('1s');
@@ -98,7 +98,7 @@ test('the chart loads the last hour per lane and switches to account balances an
 	expect(queries[0]?.get('metric')).toBe('profit');
 	expect(spanSeconds(queries[0] as URLSearchParams)).toBeCloseTo(3600, -1);
 
-	await page.getByRole('button', { name: 'balance' }).click();
+	await page.getByRole('button', { name: 'balance', exact: true }).click();
 	await expect(page.getByRole('figure', { name: /Balance per account/ })).toBeVisible();
 	await expect(lines.getByRole('button')).toHaveText([/alt TRX/, /default TRX/]);
 
@@ -112,7 +112,7 @@ test('a lane chip hides that lane from the chart and the tape, and a new lane ge
 	page
 }) => {
 	const { socket } = await chartRig(page);
-	await page.goto('/wolfbet');
+	await page.goto('/wolfbet/live');
 	const lines = page.getByRole('list', { name: 'Lines' });
 	await expect(lines.getByRole('button')).toHaveCount(3);
 	await lines.getByRole('button', { name: /Lane 2/ }).click();
@@ -138,7 +138,7 @@ test('a lane chip hides that lane from the chart and the tape, and a new lane ge
 
 test('daily cards show today and the last two weeks', async ({ page }) => {
 	await chartRig(page);
-	await page.goto('/wolfbet');
+	await page.goto('/wolfbet/live');
 	const daily = page.getByRole('region', { name: 'Daily totals' });
 	await expect(daily.getByText('Today')).toBeVisible();
 	await expect(daily).toContainText('+0.75');
@@ -149,7 +149,7 @@ test('daily cards show today and the last two weeks', async ({ page }) => {
 
 test('a failed history load says so and keeps the chart', async ({ page }) => {
 	await chartRig(page, true);
-	await page.goto('/wolfbet');
+	await page.goto('/wolfbet/live');
 	await expect(page.getByRole('alert')).toHaveText(
 		"Couldn't load the chart history. Retrying when you change the range."
 	);

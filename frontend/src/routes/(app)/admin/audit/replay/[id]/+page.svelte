@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Skeleton from '#ui/Skeleton';
 	import { onDestroy, onMount, tick } from 'svelte';
 	import type { Terminal } from '@xterm/xterm';
 	import { page } from '$app/state';
@@ -137,7 +138,7 @@
 		<h1 class="text-xl font-semibold">Terminal replay</h1>
 		<p class="font-mono text-xs break-all text-muted">Session {id}</p>
 		{#if error}<Notice tone="error">{error}</Notice>{/if}
-		{#if loading}<p class="text-sm text-muted" role="status">Loading the recording...</p>{/if}
+		{#if loading}<Skeleton label="Loading the recording..." />{/if}
 		{#if cast}
 			<div class="flex flex-wrap items-center gap-2">
 				{#if playing}

@@ -26,8 +26,7 @@ test('sign-in with a 2FA code returns to the page that was asked for', async ({ 
 	await page.getByLabel('Authenticator code').fill('123456');
 	await page.getByRole('button', { name: 'Sign in' }).click();
 	await expect(page).toHaveURL('/wolfbet');
-	await expect(page.getByRole('heading', { name: 'Chart' })).toBeVisible();
-	await expect(page.getByRole('heading', { name: 'Bet tape' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Overview', level: 1 })).toBeVisible();
 });
 
 test('a sign-in link that points back at sign-in still lands on the dashboard', async ({
@@ -52,7 +51,7 @@ test('a sign-in link that points back at sign-in still lands on the dashboard', 
 	await page.getByLabel('Authenticator code').fill('123456');
 	await page.getByRole('button', { name: 'Sign in' }).click();
 	await expect(page).toHaveURL('/wolfbet');
-	await expect(page.getByRole('heading', { name: 'Chart' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Overview', level: 1 })).toBeVisible();
 });
 
 test('too many attempts shows the wait message and keeps the form usable', async ({ page }) => {
@@ -382,6 +381,12 @@ test('on a phone the sections are a bottom tab bar', async ({ page }) => {
 	await page.goto('/wolfbet');
 	const tabs = page.getByRole('navigation', { name: 'Tabs' });
 	await expect(tabs).toBeVisible();
-	await expect(tabs.getByRole('link')).toHaveText(['Live', 'Sessions', 'Control', 'Alerts']);
+	await expect(tabs.getByRole('link')).toHaveText([
+		'Overview',
+		'Live',
+		'Sessions',
+		'Control',
+		'Alerts'
+	]);
 	await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden();
 });

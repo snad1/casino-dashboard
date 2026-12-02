@@ -195,7 +195,7 @@ test('a live change reloads the list, and a refused post says why', async ({ pag
 
 test('clicking the chart offers a note at that time', async ({ page, hasTouch }) => {
 	await rig(page);
-	await page.goto('/wolfbet');
+	await page.goto('/wolfbet/live');
 	const notes = page.getByRole('region', { name: 'Chart notes' });
 	await expect(notes).toContainText('Click the chart to add a note at that time.');
 	const chart = page.getByRole('figure', { name: /Profit per lane/ });

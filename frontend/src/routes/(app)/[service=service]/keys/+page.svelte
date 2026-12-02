@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Skeleton from '#ui/Skeleton';
 	import { page } from '$app/state';
 	import { ApiError, unwrap } from '#lib/api/client';
 	import {
@@ -221,7 +222,7 @@
 			{#if loadError}
 				<Notice tone="error">{loadError}</Notice>
 			{:else if keys === null}
-				<p class="text-sm text-muted" role="status">Loading keys...</p>
+				<Skeleton label="Loading keys..." />
 			{:else if keys.length === 0}
 				<p class="text-sm text-muted">No keys yet.</p>
 			{:else}

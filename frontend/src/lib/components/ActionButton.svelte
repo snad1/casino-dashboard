@@ -29,6 +29,10 @@
 
 	const id = $props.id();
 	const action = $derived(control.action(name));
+	const spinning = $derived(
+		(control.sending && control.pending?.action.name === name) ||
+			(control.job?.status === 'running' && control.job.cmd === `${control.service}.${name}`)
+	);
 	const reason = $derived(
 		action && control.service
 			? disabledReason(action, session.me, control.service, busy ?? control.running)
@@ -40,6 +44,7 @@
 	<div class="flex flex-col gap-1">
 		<Button
 			variant={danger ? 'danger' : 'secondary'}
+			busy={spinning}
 			disabled={reason !== null}
 			aria-describedby={reason ? `${id}-reason` : undefined}
 			title={compact && reason ? reason : undefined}
