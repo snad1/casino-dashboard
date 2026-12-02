@@ -10,6 +10,11 @@ from typing import Any
 import pytest
 
 from app.adapters.base import Event
+from app.adapters.cryptogames.events import (
+    CryptoGamesBetEvent,
+    CryptoGamesLifecycleEvent,
+    CryptoGamesStateEvent,
+)
 from app.adapters.goated.events import GoatedBetEvent, GoatedLifecycleEvent, GoatedStateEvent
 from app.adapters.wolfbet.events import BetEvent, LifecycleEvent, StateEvent
 from app.live.aggregator import STALE_AFTER_S, TAPE_SIZE, Aggregator, Tick, run_ticker
@@ -548,3 +553,59 @@ class TestGoated:
         aggregator = Aggregator("wolfbet", clock=Clock())
         aggregator.apply(bet())
         assert "display" not in aggregator.tick().tape_new[0]
+
+
+def _cryptogames(kind: str, payload: dict[str, Any], seq: int = 0) -> dict[str, Any]:
+    return {**_envelope(kind, 2, seq, 1_000_000), "svc": "cryptogames", "payload": payload}
+
+
+def cryptogames_bet(seq: int = 0) -> CryptoGamesBetEvent:
+    payload = {
+        "session_id": 168,
+        "amount": 0.01,
+        "multiplier": 2.0,
+        "rule": "under",
+        "result_value": 42.31,
+        "state": "win",
+        "profit": 0.01,
+        "balance_after": 12.345,
+        "session_profit": 0.02,
+        "total_bets": 4,
+        "current_streak": 1,
+        "api_ms": 38.4,
+    }
+    return CryptoGamesBetEvent.model_validate(_cryptogames("bet", payload, seq))
+
+
+class TestCryptoGames:
+    def test_a_cryptogames_bet_updates_its_lane_and_the_tape(self) -> None:
+        aggregator = Aggregator("cryptogames", clock=Clock())
+        state = _cryptogames("state", {"currency": "doge"})
+        aggregator.apply(CryptoGamesStateEvent.model_validate(state))
+        aggregator.apply(cryptogames_bet(seq=1))
+        tick = aggregator.tick()
+        assert tick.tape_new == [
+            {
+                "lane": 2,
+                "seq": 1,
+                "ts_ms": 1_000_000,
+                "amount": 0.01,
+                "multiplier": 2.0,
+                "result": 42.31,
+                "state": "win",
+                "profit": 0.01,
+                "balance": 12.345,
+            }
+        ]
+        lane = tick.snapshot_diff[2]
+        assert (lane["total_bets"], lane["wins"], lane["balance"]) == (1, 1, 12.345)
+
+    def test_a_cryptogames_stop_is_read(self) -> None:
+        aggregator = Aggregator("cryptogames", clock=Clock())
+        aggregator.apply(cryptogames_bet(seq=1))
+        stop = {"kind": "stop", "data": {"reason": "Profit target reached"}}
+        aggregator.apply(
+            CryptoGamesLifecycleEvent.model_validate(_cryptogames("lifecycle", stop, 2))
+        )
+        lane = aggregator.lanes[2]
+        assert (lane.stopped, lane.stop_reason) == (True, "Profit target reached")

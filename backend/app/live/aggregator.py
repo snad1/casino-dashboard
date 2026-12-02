@@ -26,6 +26,11 @@ from typing import Any, Protocol
 import structlog
 
 from app.adapters.base import Event
+from app.adapters.cryptogames.events import (
+    CryptoGamesBetEvent,
+    CryptoGamesLifecycleEvent,
+    CryptoGamesStateEvent,
+)
 from app.adapters.goated.events import GoatedBetEvent, GoatedLifecycleEvent, GoatedStateEvent
 from app.adapters.wolfbet.events import BetEvent, LifecycleEvent, StateEvent
 from app.live.consumer import Gap
@@ -211,14 +216,16 @@ class Aggregator:
         lane.last_seen = now
         lane.last_event_ts_ms = item.ts_ms
         lane.agent_running = True
-        if isinstance(item, BetEvent | GoatedBetEvent):
+        if isinstance(item, BetEvent | GoatedBetEvent | CryptoGamesBetEvent):
             self._bet(lane, item, now)
-        elif isinstance(item, StateEvent | GoatedStateEvent):
+        elif isinstance(item, StateEvent | GoatedStateEvent | CryptoGamesStateEvent):
             self._state(lane, item.payload)
-        elif isinstance(item, LifecycleEvent | GoatedLifecycleEvent):
+        elif isinstance(item, LifecycleEvent | GoatedLifecycleEvent | CryptoGamesLifecycleEvent):
             self._lifecycle(lane, item.payload.kind, item.payload.data, item.ts_ms)
 
-    def _bet(self, lane: Lane, event: BetEvent | GoatedBetEvent, now: float) -> None:
+    def _bet(
+        self, lane: Lane, event: BetEvent | GoatedBetEvent | CryptoGamesBetEvent, now: float
+    ) -> None:
         bet = event.payload
         if bet.session_id != lane.session_id:
             lane.new_session(bet.session_id)

@@ -10,6 +10,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from app.adapters.base import ControlAction, ServiceAdapter
+from app.adapters.cryptogames import CryptoGamesAdapter
+from app.adapters.cryptogames.control import ACTIONS as CRYPTOGAMES_ACTIONS
 from app.adapters.goated import GoatedAdapter
 from app.adapters.goated.control import ACTIONS as GOATED_ACTIONS
 from app.adapters.wolfbet import WolfBetAdapter
@@ -69,6 +71,18 @@ KNOWN: dict[str, ServiceEntry] = {
         GOATED_ACTIONS,
         BotFiles(".goated_autobot.db", ".goated_autobot-*.db", ".goated_autobot.json"),
         BetColumns("b.multiplier_target", "NULL", "NULL"),
+    ),
+    # CryptoGames stores a fixed 0 as bet_value, which is not a value it bet on.
+    "cryptogames": ServiceEntry(
+        "cryptogames",
+        "CryptoGames",
+        "cgctl",
+        CryptoGamesAdapter,
+        CRYPTOGAMES_ACTIONS,
+        BotFiles(
+            ".cryptogames_autobot.db", ".cryptogames_autobot-*.db", ".cryptogames_autobot.json"
+        ),
+        BetColumns("b.multiplier", "b.rule", "NULL"),
     ),
 }
 
