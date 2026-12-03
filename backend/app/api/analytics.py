@@ -7,8 +7,10 @@ The report is rebuilt from the history copy, which answers in milliseconds, and 
 `source: "history"`. Only while history may be behind (no reconcile run in the last half
 hour, or one that flags ingest lag) is the bot's `--analytics --json` asked through the host
 agent instead, kept 60 s and marked `source: "bot"`; the bot scans its whole database for it.
-Charts always come from history: hour of day and daily ups and downs from the hourly rollup
-over every epoch, profit and length distributions from the sessions the report counts.
+A window counts only the bets placed inside it (see `SessionWindow`); with no window the
+bot's report and history agree, so the bot stands in only then. Charts always come from
+history: hour of day and daily ups and downs from the bet rollups cut at the window's
+edges, profit and length distributions from the sessions the report counts.
 
 The export is the sessions of that window from the history copy, as CSV or JSON, for
 operators: the bot's own export can't filter by date or lane, so this one has the
@@ -130,6 +132,22 @@ def _default_since(
     return f"{datetime.now(zone).date().isoformat()}T00:00:00"
 
 
+def _window(
+    service: str,
+    since: str | None,
+    until: str | None,
+    lane: int | None,
+    zone: ZoneInfo,
+    epochs: list[int],
+    keys: Sequence[str] | None,
+) -> SessionWindow:
+    """The report's window, or a 422 when it ends before it starts."""
+    window = SessionWindow(service, since, until, lane, zone, epochs, keys)
+    if window.start is not None and window.end is not None and window.start >= window.end:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, INVALID_WINDOW)
+    return window
+
+
 async def _bot_report(
     request: Request, service: str, args: dict[str, Any]
 ) -> AnalyticsReport | None:
@@ -170,14 +188,24 @@ async def _history_is_current(db: AsyncSession, service: str) -> bool:
     )
 
 
+def _rollup(window: SessionWindow) -> tuple[str, timedelta]:
+    """The hourly rollup when the window's edges fall on the hour, else the minute one."""
+    hour = timedelta(hours=1)
+    edges = [e for e in (window.start, window.end) if e is not None]
+    if all(e.minute == e.second == e.microsecond == 0 for e in edges):
+        return "bets_1h", hour
+    return "bets_1m", timedelta(minutes=1)
+
+
 def _rollup_filter(
     window: SessionWindow, view: EpochView, lanes: Collection[int] | None = None
-) -> tuple[str, dict[str, Any]]:
+) -> tuple[str, str, dict[str, Any]]:
+    table, step = _rollup(window)
     if not view.ids:
-        return "false", {"tz": window.zone.key}
+        return table, "false", {"tz": window.zone.key}
     conds = ["service = :service"]
     params: dict[str, Any] = {"service": window.params["service"], "tz": window.zone.key}
-    first, last = view.bounds(timedelta(hours=1))
+    first, last = view.bounds(step)
     if first is not None:
         conds.append("bucket >= :epoch_start")
         params["epoch_start"] = first
@@ -188,7 +216,7 @@ def _rollup_filter(
         conds.append("bucket >= :start")
         params["start"] = window.start
     if window.end is not None:
-        conds.append("bucket <= :end")
+        conds.append("bucket < :end")
         params["end"] = window.end
     if window.lane is not None:
         conds.append("lane = :lane")
@@ -196,35 +224,22 @@ def _rollup_filter(
     if lanes is not None:
         conds.append("lane = ANY(:lanes)")
         params["lanes"] = sorted(lanes)
-    return " AND ".join(conds), params
+    return table, " AND ".join(conds), params
 
 
-async def _bins(
-    db: AsyncSession, value_sql: str, window: SessionWindow
-) -> list[tuple[float, float, int]]:
+def _bins(values: Sequence[float]) -> list[tuple[float, float, int]]:
     """`BINS` equal-width bins from the lowest to the highest value; one bin when all match."""
-    rows = await _rows(
-        db,
-        (
-            f"WITH s AS (SELECT {value_sql} AS v FROM sessions"  # noqa: S608  # nosec B608: fixed SQL, values are bound
-            f" WHERE {window.in_epochs}), r AS (SELECT min(v) AS lo, max(v) AS hi FROM s)"
-            f" SELECT least(width_bucket(s.v, r.lo, r.hi, {BINS}), {BINS}) AS bin,"
-            " count(*) AS n, r.lo, r.hi FROM s, r WHERE s.v IS NOT NULL AND r.hi > r.lo"
-            " GROUP BY bin, r.lo, r.hi"
-            " UNION ALL SELECT 1, count(*), r.lo, r.hi FROM s, r"
-            " WHERE s.v IS NOT NULL AND r.hi = r.lo GROUP BY r.lo, r.hi"
-        ),
-        window.params,
-    )
-    if not rows:
+    if not values:
         return []
-    lo, hi = float(rows[0]["lo"]), float(rows[0]["hi"])
+    lo, hi = min(values), max(values)
     if hi == lo:
-        return [(lo, hi, int(rows[0]["n"]))]
+        return [(lo, hi, len(values))]
     width = (hi - lo) / BINS
-    counts = {int(row["bin"]): int(row["n"]) for row in rows}
+    counts = [0] * BINS
+    for value in values:
+        counts[min(int((value - lo) / (hi - lo) * BINS), BINS - 1)] += 1
     return [
-        (lo + i * width, hi if i == BINS - 1 else lo + (i + 1) * width, counts.get(i + 1, 0))
+        (lo + i * width, hi if i == BINS - 1 else lo + (i + 1) * width, counts[i])
         for i in range(BINS)
     ]
 
@@ -245,9 +260,11 @@ async def _key_hours(db: AsyncSession, window: SessionWindow) -> list[dict[str, 
 
 
 def _key_join(window: SessionWindow) -> str:
-    """Bets of the window's sessions. A session's bets come after it starts, so the window's
-    start bounds the bets too and only the chunks from that day on are read."""
+    """Bets of the window's sessions placed inside the window, so only the chunks from its
+    start on are read."""
     since = " AND b.ts >= :start" if window.start is not None else ""
+    if window.end is not None:
+        since += " AND b.ts < :end"
     return (
         "FROM bets b JOIN sessions s ON s.service = b.service AND s.epoch_id = b.epoch_id"
         f" AND s.src_id = b.session_src_id WHERE {window.on('s.')} AND s.epoch_id = ANY(:epochs)"
@@ -262,7 +279,7 @@ async def day_totals(
     lanes: Collection[int] | None = None,
 ) -> list[dict[str, Any]]:
     """Bets, wins, wagered and profit per day on the bot's clock, oldest first: from the
-    hourly rollup, or for a key window from that key's sessions' bets."""
+    rollup, or for a key window from that key's sessions' bets."""
     if window.keys is not None:
         return await _rows(
             db,
@@ -274,13 +291,13 @@ async def day_totals(
             ),
             {**window.params, "tz": window.zone.key},
         )
-    where, params = _rollup_filter(window, view, lanes)
+    table, where, params = _rollup_filter(window, view, lanes)
     return await _rows(
         db,
         (
             "SELECT (bucket AT TIME ZONE :tz)::date AS day, sum(bets)::bigint AS bets,"  # noqa: S608  # nosec B608: fixed SQL, values are bound
             " sum(wins)::bigint AS wins, coalesce(sum(wagered), 0) AS wagered,"
-            f" coalesce(sum(profit), 0) AS profit FROM bets_1h WHERE {where}"
+            f" coalesce(sum(profit), 0) AS profit FROM {table} WHERE {where}"
             " GROUP BY 1 ORDER BY 1"
         ),
         params,
@@ -292,14 +309,14 @@ async def chart_data(db: AsyncSession, window: SessionWindow, view: EpochView) -
         return await _charts(
             db, window, await _key_hours(db, window), await day_totals(db, window, view)
         )
-    where, params = _rollup_filter(window, view)
+    table, where, params = _rollup_filter(window, view)
     hours = await _rows(
         db,
         (
             "SELECT extract(hour FROM bucket AT TIME ZONE :tz)::int AS hour,"  # noqa: S608  # nosec B608: fixed SQL, values are bound
             " sum(bets)::bigint AS bets, sum(wins)::bigint AS wins,"
             " coalesce(sum(wagered), 0) AS wagered, coalesce(sum(profit), 0) AS profit"
-            f" FROM bets_1h WHERE {where} GROUP BY 1 ORDER BY 1"
+            f" FROM {table} WHERE {where} GROUP BY 1 ORDER BY 1"
         ),
         params,
     )
@@ -312,10 +329,9 @@ async def _charts(
     hours: Sequence[dict[str, Any]],
     days: Sequence[dict[str, Any]],
 ) -> Charts:
-    profit = await _bins(db, "coalesce(profit, 0)", window)
-    length = await _bins(
-        db, "extract(epoch FROM coalesce(ended_at, now()) - started_at)::float8", window
-    )
+    rows = await window.rows(db)
+    profit = _bins([row["profit"] or 0.0 for row in rows])
+    length = _bins([row["bet_sec"] for row in rows if row["bet_sec"] is not None])
     return Charts(
         by_hour=[HourRow.model_validate(row) for row in hours],
         by_day=[DayRow(day=row["day"].isoformat(), profit=row["profit"]) for row in days],
@@ -337,9 +353,10 @@ async def get_analytics(
     key: Annotated[str | None, Query(pattern=KEY_ID)] = None,
     every: Annotated[Literal["all"] | None, Query(alias="range")] = None,
 ) -> BaseModel:
-    """The report for sessions started in the window (a bare `until` date counts whole), from
-    history, or from the bot for the current epoch while history is behind (never for an
-    archived `epoch` or one `key`: the bot cannot split by key). A lane-only user gets one of
+    """The report for the bets placed in the window (a bare `until` date counts whole), from
+    history, or with no window from the bot for the current epoch while history is behind
+    (never for an archived `epoch` or one `key`: the bot cannot split by key, nor cut a
+    session at a window's edge). A lane-only user gets one of
     their lanes, never a report over others; a key-only user gets their keys' sessions."""
     if not registry.is_enabled(service):
         raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_CONTROLLABLE)
@@ -355,8 +372,14 @@ async def get_analytics(
     }
     view = await epoch_view(db, service, epoch)
     keys = scope.report_keys(key)
-    window = SessionWindow(service, since, until, lane, zone, view.ids, keys)
-    asks_bot = epoch is None and keys is None and not await _history_is_current(db, service)
+    window = _window(service, since, until, lane, zone, view.ids, keys)
+    asks_bot = (
+        epoch is None
+        and keys is None
+        and since is None
+        and until is None
+        and not await _history_is_current(db, service)
+    )
     report = await _bot_report(request, service, args) if asks_bot else None
     source: Literal["bot", "history"] = "bot" if report is not None else "history"
     if report is None:
@@ -454,7 +477,8 @@ async def export_analytics(
     key: Annotated[str | None, Query(pattern=KEY_ID)] = None,
     every: Annotated[Literal["all"] | None, Query(alias="range")] = None,
 ) -> Response:
-    """The window's sessions, the ones the report counts, oldest first, as a download."""
+    """The sessions that bet in the window, the ones the report counts, oldest first, as a
+    download, each with its whole-session figures."""
     if not registry.is_enabled(service):
         raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_CONTROLLABLE)
     lane = scope.one(lane)
@@ -462,10 +486,11 @@ async def export_analytics(
     since, until = _bound(since), _bound(until)
     since = _default_since(since, until, epoch, every, zone)
     view = await epoch_view(db, service, epoch)
-    window = SessionWindow(service, since, until, lane, zone, view.ids, scope.report_keys(key))
+    window = _window(service, since, until, lane, zone, view.ids, scope.report_keys(key))
     query = (
         select(HistorySession)
         .where(text(window.in_epochs).bindparams(**window.params))
+        .where(HistorySession.total_bets > 0)
         .order_by(HistorySession.started_at, HistorySession.src_id)
     )
     rows = [_session_out(SessionDetail, row) for row in await db.scalars(query)]

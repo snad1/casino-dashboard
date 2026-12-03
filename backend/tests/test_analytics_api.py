@@ -1,8 +1,7 @@
-"""The analytics api: history while it is current, else the bot's report through the agent."""
+"""The analytics api: history, or with no window while history is behind, the bot's report."""
 
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
@@ -56,7 +55,7 @@ REPORT: dict[str, Any] = {
     "top_best": [TOP],
     "top_worst": [TOP],
 }
-URL = "/wolfbet/analytics?since=2026-11-01&lane=2"
+URL = "/wolfbet/analytics?range=all&lane=2"
 
 
 def _replying(doc: dict[str, Any], exit_code: int = 0) -> Any:
@@ -82,7 +81,7 @@ def test_viewers_get_the_bots_report_once_a_minute(
     assert set(body["charts"]) == {"by_hour", "by_day", "profit_bins", "duration_bins"}
     assert viewer.get(URL).json() == body
     assert fake_agent.cmds() == ["wolfbet.analytics"]
-    assert fake_agent.calls[0]["args"] == {"since": "2026-11-01", "lane": 2}
+    assert fake_agent.calls[0]["args"] == {"lane": 2}
 
 
 def test_an_unreachable_or_broken_agent_falls_back_to_history(
@@ -97,7 +96,7 @@ def test_an_unreachable_or_broken_agent_falls_back_to_history(
         _replying(REPORT, exit_code=1),
     ):
         fake_agent.reply = reply
-        response = viewer.get(f"/wolfbet/analytics?since=2099-01-0{len(fake_agent.calls) + 1}")
+        response = viewer.get(f"/wolfbet/analytics?range=all&lane={len(fake_agent.calls) + 1}")
         assert response.status_code == 200
         body = response.json()
         assert body["source"] == "history"
@@ -105,14 +104,18 @@ def test_an_unreachable_or_broken_agent_falls_back_to_history(
         assert "lots" not in response.text and "No database" not in response.text
 
 
-def test_a_window_the_bot_refuses_is_a_plain_422(signed_in_as: Any, fake_agent: FakeAgent) -> None:
-    fake_agent.reply = _replying(
-        {"v": 1, "error": {"code": "invalid_window", "message": "since is after until: /root"}}, 1
-    )
-    response = _viewer(signed_in_as).get("/wolfbet/analytics?since=2026-11-05&until=2026-11-01")
-    assert response.status_code == 422
-    assert response.json()["detail"] == INVALID_WINDOW
-    assert "/root" not in response.text
+def test_a_window_that_ends_before_it_starts_is_a_plain_422(
+    signed_in_as: Any, fake_agent: FakeAgent
+) -> None:
+    viewer = _viewer(signed_in_as)
+    for query in (
+        "since=2026-11-05&until=2026-11-01",
+        "since=2026-11-01T18:00:00&until=2026-11-01T18:00:00",
+    ):
+        response = viewer.get(f"/wolfbet/analytics?{query}")
+        assert response.status_code == 422, query
+        assert response.json()["detail"] == INVALID_WINDOW
+    assert fake_agent.calls == []
 
 
 def test_bad_input_is_refused_before_the_agent_is_asked(
@@ -137,20 +140,20 @@ def test_anonymous_users_and_unknown_services_get_nothing(
     assert fake_agent.calls == []
 
 
-def test_with_no_window_the_bot_is_asked_for_today_only(
+def test_only_a_report_with_no_window_asks_the_bot(
     control_settings: Settings, signed_in_as: Any, fake_agent: FakeAgent
 ) -> None:
+    """The bot counts whole sessions started in a window; history counts the bets placed in
+    it. They agree only with no window, so the bot answers only then."""
     fake_agent.reply = _replying(REPORT)
     viewer = _viewer(signed_in_as)
-    today = datetime.now(ZoneInfo(control_settings.host_tz)).date().isoformat()
-    for query, args in (
-        ("", {"since": f"{today}T00:00:00"}),
-        ("range=all", {}),
-        ("since=2026-11-01", {"since": "2026-11-01"}),
-        ("until=2026-11-01", {"until": "2026-11-01"}),
-    ):
-        assert viewer.get(f"/wolfbet/analytics?{query}").status_code == 200, query
-        assert fake_agent.calls[-1]["args"] == args, query
+    for query in ("", "since=2026-11-01", "until=2026-11-01", "since=2026-11-01T17:00:00"):
+        response = viewer.get(f"/wolfbet/analytics?{query}")
+        assert response.status_code == 200, query
+        assert response.json()["source"] == "history", query
+    assert fake_agent.calls == []
+    assert viewer.get("/wolfbet/analytics?range=all").json()["source"] == "bot"
+    assert fake_agent.calls[-1]["args"] == {}
     assert viewer.get("/wolfbet/analytics?range=week").status_code == 422
 
 
@@ -186,7 +189,7 @@ def test_current_history_answers_without_asking_the_bot(
 ) -> None:
     _reconcile(control_settings, datetime.now(UTC) - timedelta(minutes=5))
     fake_agent.reply = _replying(REPORT)
-    response = _viewer(signed_in_as).get("/wolfbet/analytics?since=2098-01-01")
+    response = _viewer(signed_in_as).get("/wolfbet/analytics?range=all")
     assert response.status_code == 200
     assert response.json()["source"] == "history"
     assert fake_agent.cmds() == []
@@ -204,6 +207,6 @@ def test_history_that_may_be_behind_asks_the_bot(
 ) -> None:
     _reconcile(control_settings, datetime.now(UTC) - age, lag_alert)
     fake_agent.reply = _replying(REPORT)
-    response = _viewer(signed_in_as).get("/wolfbet/analytics?since=2098-02-01")
+    response = _viewer(signed_in_as).get("/wolfbet/analytics?range=all")
     assert response.json()["source"] == "bot"
     assert fake_agent.cmds() == ["wolfbet.analytics"]
