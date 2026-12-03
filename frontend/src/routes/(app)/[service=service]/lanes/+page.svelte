@@ -196,7 +196,7 @@
 
 			{#if preview && previewFresh}
 				<div class="mt-4 flex flex-col gap-4">
-					<ConfigDiff {preview} lanes={live.lanes} />
+					<ConfigDiff {preview} lanes={live.lanes} keys={config?.keys} />
 					{#if plan}
 						<Notice>
 							Running lanes keep betting.
@@ -343,7 +343,9 @@
 							{/if}
 							{#if pending.length}
 								<div class="flex w-full flex-wrap items-center gap-3">
-									<p class="text-sm text-warn">Waiting for a restart: {pendingText(pending)}</p>
+									<p class="text-sm text-warn">
+										Waiting for a restart: {pendingText(pending, config?.keys)}
+									</p>
 									<Button onclick={() => void applyPending(row.n)}>Apply at session end</Button>
 								</div>
 							{/if}

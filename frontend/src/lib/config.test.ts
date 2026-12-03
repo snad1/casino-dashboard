@@ -4,9 +4,12 @@ import {
 	BASE,
 	costLabel,
 	changesFrom,
+	choiceLabel,
 	current,
 	display,
+	fieldGroups,
 	fieldKind,
+	fieldTitle,
 	initialEdits,
 	laneScopes,
 	needsRestart,
@@ -162,6 +165,56 @@ describe('pendingText', () => {
 				{ key: 'streak_delay_win', running: [3, 1.5], saved: null }
 			])
 		).toBe('multiplier 3 -> 4, streak_delay_win 3:1.5 -> ');
+	});
+
+	it('names a coded value when the key gives its names', () => {
+		const strategy = key({
+			key: 'strategy_key',
+			type: 'string',
+			choices: ['2', '7'],
+			choice_labels: { '2': 'Martingale (2)', '7': 'Delay Martingale (7)' }
+		});
+		expect(pendingText([{ key: 'strategy_key', running: '2', saved: '7' }], [strategy])).toBe(
+			'strategy_key Martingale (2) -> Delay Martingale (7)'
+		);
+	});
+});
+
+describe('field names', () => {
+	const strategy = key({
+		key: 'strategy_key',
+		type: 'string',
+		title: 'Strategy',
+		group: 'Strategy',
+		choices: ['1', '2'],
+		choice_labels: { '1': 'Flat Bet (1)', '2': 'Martingale (2)' }
+	});
+
+	it('reads a coded value by name, and any other value as it is', () => {
+		expect(choiceLabel([strategy], 'strategy_key', '2')).toBe('Martingale (2)');
+		expect(choiceLabel([strategy], 'strategy_key', '9')).toBe('9');
+		expect(choiceLabel([strategy], 'max_loss', 0.5)).toBe('0.5');
+		expect(choiceLabel([], 'strategy_key', '2')).toBe('2');
+	});
+
+	it('uses the plain title, or the key for a bot that sends none', () => {
+		expect(fieldTitle(strategy)).toBe('Strategy');
+		expect(fieldTitle(key({ key: 'max_loss' }))).toBe('max_loss');
+	});
+
+	it('groups consecutive keys by section and keeps unsectioned keys together', () => {
+		const keys = [
+			strategy,
+			key({ key: 'loss_mult', group: 'Strategy' }),
+			key({ key: 'max_loss', group: 'Stops' }),
+			key({ key: 'other' })
+		];
+		expect(fieldGroups(keys).map((g) => [g.title, g.keys.map((k) => k.key)])).toEqual([
+			['Strategy', ['strategy_key', 'loss_mult']],
+			['Stops', ['max_loss']],
+			[null, ['other']]
+		]);
+		expect(fieldGroups([key({ key: 'a' }), key({ key: 'b' })])).toHaveLength(1);
 	});
 });
 

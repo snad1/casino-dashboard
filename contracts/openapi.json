@@ -1141,6 +1141,20 @@
       },
       "ConfigKey": {
         "properties": {
+          "choice_labels": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Choice Labels"
+          },
           "choices": {
             "anyOf": [
               {
@@ -1168,6 +1182,17 @@
               }
             ],
             "title": "Format"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
           },
           "help": {
             "anyOf": [
@@ -1232,6 +1257,17 @@
                 "type": "null"
               }
             ]
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
           },
           "type": {
             "enum": [

@@ -198,6 +198,48 @@ test('a change is previewed before it can be saved, then saved and confirmed by 
 	]);
 });
 
+test('fields read by name under section headings, and a named choice saves its number', async ({
+	page
+}) => {
+	const strategy = key({
+		key: 'strategy_key',
+		type: 'string',
+		title: 'Strategy',
+		group: 'Strategy',
+		help: 'How the next bet is sized after a win or a loss',
+		choices: ['1', '2', '7'],
+		choice_labels: { '1': 'Flat Bet (1)', '2': 'Martingale (2)', '7': 'Delay Martingale (7)' }
+	});
+	const stops = key({ key: 'max_loss', title: 'Stop at loss', group: 'Stops', off_allowed: true });
+	const named = { ...CONFIG, keys: [strategy, stops], base: { strategy_key: '1', max_loss: 0.02 } };
+	const preview = { base: [row('strategy_key', '1', '2', 'restart')], lanes: {}, warnings: [] };
+	const { posts } = await rig(page, operatorMe, {
+		'GET /wolfbet/config': () => ({ status: 200, json: named }),
+		'POST /wolfbet/config/preview': () => ({ status: 200, json: preview })
+	});
+	await page.goto('/wolfbet/config');
+	await expect(page.getByRole('heading', { name: 'Strategy', exact: true })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Stops', exact: true })).toBeVisible();
+	const select = page.getByLabel('Strategy');
+	await expect(select.getByRole('option')).toHaveText([
+		'Flat Bet (1)',
+		'Martingale (2)',
+		'Delay Martingale (7)'
+	]);
+	await expect(page.getByText('strategy_key', { exact: true })).toBeVisible();
+
+	await select.selectOption({ label: 'Martingale (2)' });
+	await page.getByRole('button', { name: 'Preview' }).click();
+	const diff = page.getByRole('region', { name: 'Changes' });
+	await expect(diff.getByRole('row').nth(1)).toContainText('StrategyFlat Bet (1)Martingale (2)');
+	expect(posts).toEqual([
+		{
+			path: '/wolfbet/config/preview',
+			body: { changes: [{ key: 'strategy_key', value: '2', lane: null }] }
+		}
+	]);
+});
+
 test('editing after a preview asks for a new preview', async ({ page }) => {
 	await rig(page, operatorMe);
 	await page.goto('/wolfbet/config');

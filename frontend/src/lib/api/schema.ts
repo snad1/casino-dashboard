@@ -2307,11 +2307,17 @@ export interface components {
 		};
 		/** ConfigKey */
 		ConfigKey: {
+			/** Choice Labels */
+			choice_labels?: {
+				[key: string]: string;
+			} | null;
 			/** Choices */
 			choices?: string[] | null;
 			default?: components['schemas']['JsonValue'];
 			/** Format */
 			format?: string | null;
+			/** Group */
+			group?: string | null;
 			/** Help */
 			help?: string | null;
 			/** Key */
@@ -2332,6 +2338,8 @@ export interface components {
 			 */
 			owner_only: boolean;
 			rule_options?: components['schemas']['RuleOptions'] | null;
+			/** Title */
+			title?: string | null;
 			/**
 			 * Type
 			 * @enum {string}
