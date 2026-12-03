@@ -369,8 +369,13 @@
 					{/if}
 					<dt class="text-muted">Time span</dt>
 					<dd class="font-mono">{formatDuration(report.span.span_sec)}</dd>
-					<dt class="text-muted">Bet time, all lanes</dt>
-					<dd class="font-mono">{formatDuration(report.span.bet_sec)}</dd>
+					<dt class="text-muted">Bet time, summed over lanes</dt>
+					<dd class="font-mono">
+						{formatDuration(report.span.bet_sec)}
+						<span class="text-muted"
+							>({formatCount(life.sessions_total)} sessions added together)</span
+						>
+					</dd>
 					<dt class="text-muted">Total sessions</dt>
 					<dd class="font-mono tabular-nums">{formatCount(life.sessions_total)}</dd>
 					<dt class="text-muted">Sessions in profit</dt>
