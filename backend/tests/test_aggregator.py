@@ -15,6 +15,11 @@ from app.adapters.cryptogames.events import (
     CryptoGamesLifecycleEvent,
     CryptoGamesStateEvent,
 )
+from app.adapters.duckdice.events import (
+    DuckDiceBetEvent,
+    DuckDiceLifecycleEvent,
+    DuckDiceStateEvent,
+)
 from app.adapters.goated.events import GoatedBetEvent, GoatedLifecycleEvent, GoatedStateEvent
 from app.adapters.wolfbet.events import BetEvent, LifecycleEvent, StateEvent
 from app.live.aggregator import STALE_AFTER_S, TAPE_SIZE, Aggregator, Tick, run_ticker
@@ -609,3 +614,75 @@ class TestCryptoGames:
         )
         lane = aggregator.lanes[2]
         assert (lane.stopped, lane.stop_reason) == (True, "Profit target reached")
+
+
+def _duckdice(kind: str, payload: dict[str, Any], seq: int = 0) -> dict[str, Any]:
+    return {**_envelope(kind, 2, seq, 1_000_000), "svc": "duckdice", "payload": payload}
+
+
+def duckdice_bet(seq: int = 0, faucet: bool = False) -> DuckDiceBetEvent:
+    payload = {
+        "session_id": 168,
+        "amount": 0.01,
+        "multiplier": 2.0,
+        "rule": "under",
+        "bet_value": 49.5,
+        "result_value": 4231.0,
+        "state": "win",
+        "profit": 0.01,
+        "balance_after": 12.345,
+        "session_profit": 0.02,
+        "total_bets": 4,
+        "current_streak": 1,
+        "api_ms": 38.4,
+        "faucet": faucet,
+    }
+    return DuckDiceBetEvent.model_validate(_duckdice("bet", payload, seq))
+
+
+class TestDuckDice:
+    def test_a_duckdice_bet_updates_its_lane_and_the_tape(self) -> None:
+        aggregator = Aggregator("duckdice", clock=Clock())
+        aggregator.apply(DuckDiceStateEvent.model_validate(_duckdice("state", {"currency": "btc"})))
+        aggregator.apply(duckdice_bet(seq=1))
+        tick = aggregator.tick()
+        assert [(bet["lane"], bet["result"], bet["state"]) for bet in tick.tape_new] == [
+            (2, 4231.0, "win")
+        ]
+        lane = tick.snapshot_diff[2]
+        assert (lane["total_bets"], lane["wins"], lane["balance"]) == (1, 1, 12.345)
+
+    def test_the_lane_says_faucet_mode_as_the_state_reports_it(self) -> None:
+        aggregator = Aggregator("duckdice", clock=Clock())
+        aggregator.apply(duckdice_bet(seq=1))
+        aggregator.tick()
+        assert aggregator.snapshot()[0][2].get("faucet") is None, "unknown until the state"
+        aggregator.apply(DuckDiceStateEvent.model_validate(_duckdice("state", {"faucet": True})))
+        assert aggregator.tick().snapshot_diff[2]["faucet"] is True
+        aggregator.apply(DuckDiceStateEvent.model_validate(_duckdice("state", {"faucet": False})))
+        assert aggregator.tick().snapshot_diff[2]["faucet"] is False
+
+    def test_a_faucet_value_that_is_not_a_boolean_is_ignored(self) -> None:
+        aggregator = Aggregator("duckdice", clock=Clock())
+        aggregator.apply(DuckDiceStateEvent.model_validate(_duckdice("state", {"faucet": "yes"})))
+        assert aggregator.lanes[2].faucet is None
+
+    def test_a_duckdice_stop_is_read(self) -> None:
+        aggregator = Aggregator("duckdice", clock=Clock())
+        aggregator.apply(duckdice_bet(seq=1))
+        stop = {"kind": "stop", "data": {"reason": "Faucet balance spent"}}
+        aggregator.apply(DuckDiceLifecycleEvent.model_validate(_duckdice("lifecycle", stop, 2)))
+        lane = aggregator.lanes[2]
+        assert (lane.stopped, lane.stop_reason) == (True, "Faucet balance spent")
+
+
+class TestFaucetElsewhere:
+    def test_a_wolfbet_lane_has_no_faucet_mode(self) -> None:
+        aggregator = Aggregator("wolfbet", clock=Clock())
+        aggregator.apply(
+            StateEvent.model_validate(
+                {**_envelope("state", 1, 0, 1_000_000), "payload": {"currency": "doge"}}
+            )
+        )
+        aggregator.tick()
+        assert aggregator.snapshot()[0][1].get("faucet") is None

@@ -10,7 +10,8 @@
 	import { control } from '#lib/control.svelte';
 	import { lanesOf } from '#lib/accounts';
 	import { keyFilter } from '#lib/key-filter.svelte';
-	import { isUp, laneLabel } from '#lib/lanes';
+	import { faucetOn, isUp, laneLabel } from '#lib/lanes';
+	import FaucetBadge from '#components/FaucetBadge';
 	import { liveFor } from '#lib/live/index';
 	import { can } from '#lib/permissions';
 	import { problems } from '#lib/problems';
@@ -100,7 +101,12 @@
 <svelte:head><title>Control · Casino dashboard</title></svelte:head>
 
 <div class="mx-auto flex max-w-4xl flex-col gap-4">
-	<h1 class="text-xl font-semibold">Control</h1>
+	<div class="flex items-center gap-2">
+		<h1 class="text-xl font-semibold">Control</h1>
+		{#if faucetOn(live.lanes)}
+			<FaucetBadge />
+		{/if}
+	</div>
 
 	{#if control.loadError}
 		<Notice tone="error">{control.loadError}</Notice>

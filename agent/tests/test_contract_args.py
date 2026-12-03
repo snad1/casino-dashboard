@@ -8,13 +8,14 @@ import json
 import os
 from pathlib import Path
 
-from agent.services import cryptogames, goated
+from agent.services import cryptogames, duckdice, goated
 from agent.services.wolfbet import COMMANDS, ConfigArgs
 
 SCHEMAS = Path(__file__).resolve().parents[2] / "contracts/schemas"
 CONTRACT = SCHEMAS / "agent-wolfbet-args-v1.json"
 GOATED_CONTRACT = SCHEMAS / "agent-goated-args-v1.json"
 CRYPTOGAMES_CONTRACT = SCHEMAS / "agent-cryptogames-args-v1.json"
+DUCKDICE_CONTRACT = SCHEMAS / "agent-duckdice-args-v1.json"
 CONTROL_COMMANDS = (
     "start",
     "stop",
@@ -85,4 +86,17 @@ def test_cryptogames_control_argument_schemas_match_its_contract() -> None:
     assert CRYPTOGAMES_CONTRACT.exists(), "run this test with CONTRACT_WRITE=1"
     assert CRYPTOGAMES_CONTRACT.read_text() == document, (
         "the cryptogames args contract is stale; rerun with CONTRACT_WRITE=1"
+    )
+
+
+def test_duckdice_control_argument_schemas_match_its_contract() -> None:
+    names = [name for name in CONTROL_COMMANDS if name in duckdice.COMMANDS]
+    schemas = {name: duckdice.COMMANDS[name].args.model_json_schema() for name in names}
+    schemas["config_set"] = ConfigArgs.model_json_schema()
+    document = json.dumps(schemas, indent=2, sort_keys=True) + "\n"
+    if os.environ.get("CONTRACT_WRITE") == "1":
+        DUCKDICE_CONTRACT.write_text(document)
+    assert DUCKDICE_CONTRACT.exists(), "run this test with CONTRACT_WRITE=1"
+    assert DUCKDICE_CONTRACT.read_text() == document, (
+        "the duckdice args contract is stale; rerun with CONTRACT_WRITE=1"
     )
