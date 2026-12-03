@@ -279,12 +279,12 @@ async def run_action(
 ) -> tuple[int, ControlOut]:
     cmd = f"{service}.{spec.cmd}"
     if spec.job:
-        data = await agent.call("job.start", {"cmd": cmd, "args": args})
+        data = await agent.call("job.start", {"cmd": cmd, "args": args}, retry_busy=False)
         job_id = data.get("job_id")
         if not isinstance(job_id, str) or not re.fullmatch(JOB_ID_PATTERN, job_id):
             raise AgentError("bad_reply")
         return status.HTTP_202_ACCEPTED, ControlOut(status="running", exit_code=None, job_id=job_id)
-    data = await agent.call(cmd, args, limit_s=CONTROL_TIMEOUT_S)
+    data = await agent.call(cmd, args, limit_s=CONTROL_TIMEOUT_S, retry_busy=False)
     code = _exit_code(data)
     outcome: Literal["succeeded", "failed"] = "succeeded" if code == 0 else "failed"
     stdout = data.get("stdout")

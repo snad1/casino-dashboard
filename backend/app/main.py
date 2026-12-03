@@ -45,6 +45,7 @@ from app.live.aggregator import TickTimer, run_ticker
 from app.live.consumer import ServiceConsumer
 from app.live.pipeline import LivePipeline
 from app.live.pipeline import build as build_pipeline
+from app.live.system import SharedMetrics
 from app.live.users import UserAggregators, known_uids
 from app.logging import RequestContextMiddleware, configure_logging
 from app.metrics import DropWatch
@@ -101,8 +102,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise ValueError(f"LIVE_SERVICE {settings.live_service} is not in DASHBOARD_SERVICES")
         # Every served service runs live; LIVE_SERVICE is the one a socket joins first and
         # the one the metrics describe.
+        metrics = SharedMetrics(agent) if agent is not None else None
         pipelines = [
-            build_pipeline(name, redis, sessionmaker, agent, settings.host_tz)
+            build_pipeline(name, redis, sessionmaker, agent, settings.host_tz, metrics)
             for name in registry.enabled()
         ]
     primary = next((p for p in pipelines if p.svc == settings.live_service), None)

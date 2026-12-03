@@ -1,7 +1,13 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { formatAmount, formatProfit } from '#lib/format';
-	import { configTab, LANE_STATUS_WORDS as WORDS, laneActions, laneTitle } from '#lib/lanes';
+	import { formatProfit } from '#lib/format';
+	import {
+		configTab,
+		LANE_STATUS_WORDS as WORDS,
+		laneActions,
+		laneFacts,
+		laneTitle
+	} from '#lib/lanes';
 	import type { LaneFields, LaneStatus } from '#lib/live/protocol';
 	import { slotOf } from '#lib/series';
 	import ActionButton from './ActionButton.svelte';
@@ -22,19 +28,7 @@
 	const status = $derived(lane.status ?? 'stale');
 	const currency = $derived(lane.currency ?? null);
 	const profit = $derived(lane.profit ?? 0);
-	const streak = $derived(lane.current_streak ?? 0);
-	const money = (value: number | null | undefined) =>
-		typeof value === 'number' ? formatAmount(value) : 'n/a';
-	const facts = $derived([
-		['Session', lane.session_id ? `#${lane.session_id}` : 'none'],
-		['Bets', String(lane.total_bets ?? 0)],
-		['bps', String(lane.bps_1s ?? 0)],
-		['Streak', streak > 0 ? `W${streak}` : streak < 0 ? `L${-streak}` : '0'],
-		['Base bet', money(lane.base_bet)],
-		['Current bet', money(lane.current_bet)],
-		['Split', lane.lane_split ?? 'n/a'],
-		...(typeof lane.run_profit === 'number' ? [['Run profit', formatProfit(lane.run_profit)]] : [])
-	]);
+	const facts = $derived(laneFacts(lane));
 </script>
 
 <article

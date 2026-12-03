@@ -120,7 +120,7 @@ test('a lane chip hides that lane from the chart and the tape, and a new lane ge
 	await expect(page.getByText('Lanes 1', { exact: true })).toBeVisible();
 
 	await page.locator('summary', { hasText: '1 of 2' }).click();
-	await page.getByRole('button', { name: 'All lanes' }).click();
+	await page.getByRole('button', { name: 'All lanes', exact: true }).click();
 	await expect(lines.getByRole('button')).toHaveCount(3);
 
 	const now = Math.floor(Date.now() / 1000);

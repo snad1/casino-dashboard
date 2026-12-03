@@ -21,6 +21,38 @@ EVERY_S = 1.0
 log = structlog.get_logger("app.live.system")
 
 
+class SharedMetrics:
+    """One agent `metrics` read per second shared by every service's publisher.
+
+    The sample describes the host, not a service, so each pipeline asking for it on its own
+    only multiplied the agent's load and crowded out the calls a user waits on.
+    """
+
+    def __init__(self, agent: Agent, clock: Any = time.monotonic, max_age_s: float = 0.9) -> None:
+        self.agent = agent
+        self.clock = clock
+        self.max_age_s = max_age_s
+        self._lock = asyncio.Lock()
+        self._at: float | None = None
+        self._data: dict[str, Any] | None = None
+        self._error: AgentError | None = None
+
+    async def call(self, cmd: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
+        if cmd != "metrics":
+            return await self.agent.call(cmd, args)
+        async with self._lock:
+            now = self.clock()
+            if self._at is None or now - self._at >= self.max_age_s:
+                self._at = now
+                try:
+                    self._data, self._error = await self.agent.call("metrics"), None
+                except AgentError as error:
+                    self._data, self._error = None, error
+            if self._error is not None:
+                raise self._error
+            return dict(self._data or {})
+
+
 class SystemSink(Protocol):
     def publish_system(self, body: dict[str, Any]) -> None: ...
 

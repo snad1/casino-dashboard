@@ -18,7 +18,7 @@ from app.alerts import digest
 from app.alerts.engine import Engine
 from app.live.aggregator import Aggregator, TickTimer, run_ticker
 from app.live.consumer import ServiceConsumer
-from app.live.resync import Resync
+from app.live.resync import Agent, Resync
 from app.live.system import SystemPublisher
 from app.ws.hub import Hub
 
@@ -68,6 +68,7 @@ def build(
     sessionmaker: async_sessionmaker[AsyncSession],
     agent: AgentClient | None,
     host_tz: str,
+    metrics: Agent | None = None,
 ) -> LivePipeline:
     aggregator = Aggregator(svc)
     hub = Hub(svc, aggregator)
@@ -81,6 +82,6 @@ def build(
         hub=hub,
         consumer=consumer,
         resync=resync,
-        system=SystemPublisher(hub, aggregator, agent),
+        system=SystemPublisher(hub, aggregator, metrics or agent),
         alerts=Engine(svc, sessionmaker, host_tz),
     )

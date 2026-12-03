@@ -118,7 +118,7 @@ class LaneArgs(Args):
 
 
 class TargetArgs(Args):
-    target: LaneTarget = "all"
+    target: LaneTarget
 
 
 class LaneIdArgs(Args):

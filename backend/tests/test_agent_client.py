@@ -29,6 +29,25 @@ async def test_an_error_reply_carries_only_the_agent_code(fake_agent: FakeAgent)
     assert TOKEN not in repr(client)
 
 
+async def test_a_busy_agent_is_asked_once_more(fake_agent: FakeAgent) -> None:
+    answers = iter([False, True])
+    fake_agent.reply = lambda request: [
+        ok(request, {"n": 2}) if next(answers) else fail(request, "busy")
+    ]
+    client = AgentClient(fake_agent.path, TOKEN)
+    assert await client.call("wolfbet.config_show") == {"n": 2}
+    assert [c["cmd"] for c in fake_agent.calls] == ["wolfbet.config_show"] * 2
+
+
+async def test_a_control_action_hears_busy_at_once(fake_agent: FakeAgent) -> None:
+    fake_agent.reply = lambda request: [fail(request, "busy")]
+    client = AgentClient(fake_agent.path, TOKEN)
+    with pytest.raises(AgentError) as caught:
+        await client.call("job.start", {"name": "wolfbet.restart"}, retry_busy=False)
+    assert caught.value.code == "busy"
+    assert len(fake_agent.calls) == 1
+
+
 async def test_a_silent_agent_times_out(fake_agent: FakeAgent) -> None:
     fake_agent.hang = True
     client = AgentClient(fake_agent.path, TOKEN, timeout=0.1)

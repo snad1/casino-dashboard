@@ -72,7 +72,7 @@ ARGV_CASES: list[tuple[str, dict[str, Any], list[str]]] = [
     ),
     ("lane_remove", {"lane": 3}, [CTL, "lane", "remove", "3"]),
     ("lane_rename", {"lane": 3, "name": "fast"}, [CTL, "lane", "rename", "3", "fast"]),
-    ("pause", {}, [CTL, "pause", "all"]),
+    ("pause", {"target": "all"}, [CTL, "pause", "all"]),
     ("pause", {"target": 2}, [CTL, "pause", "2"]),
     ("resume", {"target": "all"}, [CTL, "resume", "all"]),
     ("reload", {"target": 10}, [CTL, "reload", "10"]),
