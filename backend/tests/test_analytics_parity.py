@@ -151,11 +151,14 @@ def flags(since: str | None, until: str | None, lane: int | None) -> list[str]:
     return out
 
 
+# Windows no session crosses, where counting the bets placed inside the window and the bot's
+# whole sessions started inside it agree. Windows that cut a session are in
+# test_analytics_window.py.
 WINDOWS = [
     (None, None, None),
-    ("2026-01-05", "2026-01-06", None),
+    ("2026-01-05", "2026-01-05", None),
     ("2026-01-05T10:30:00", None, 2),
-    (None, "2026-01-06T23:59:59", 1),
+    (None, "2026-01-06T23:00:00", 1),
     ("2026-02-01", None, None),
 ]
 

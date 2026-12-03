@@ -311,6 +311,10 @@
 			aria-busy={loading}
 		>
 			<h2 id="overall-title" class="text-base font-semibold text-ink">Overall</h2>
+			<p class="mt-1 text-xs text-muted">
+				Counts only bets placed between From and To; a session that crosses either edge counts its
+				part inside.
+			</p>
 			{#if life.sessions_total === 0}
 				<p class="mt-2 text-sm text-muted">No sessions in this range.</p>
 			{:else}

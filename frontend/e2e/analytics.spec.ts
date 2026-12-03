@@ -94,6 +94,9 @@ test('the report shows formatted like the bot and Apply filters by URL', async (
 	await page.goto('/wolfbet');
 	const overall = page.getByRole('region', { name: 'Overall' });
 	await expect(overall.getByText('1,234 W: 605 L: 629')).toBeVisible();
+	await expect(
+		overall.getByText('Counts only bets placed between From and To', { exact: false })
+	).toBeVisible();
 	await expect(overall.getByText('49.0%')).toBeVisible();
 	await expect(overall.getByText('-0.0002')).toBeVisible();
 	await expect(overall.getByText('+0.00012345')).toBeVisible();
