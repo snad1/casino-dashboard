@@ -19,7 +19,6 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, status
 from pydantic import BaseModel
 from sqlalchemy import ColumnElement, Select, func, or_, select, text, tuple_
-from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.wolfbet.control import LANE_ID_MAX
@@ -680,16 +679,36 @@ def _key_series(
     return statement, params
 
 
+# Walks the lanes one index probe at a time, then takes each lane's newest session, so the
+# cost follows the lane count instead of the epoch's session count.
+_LATEST_PER_LANE_SQL = """
+WITH RECURSIVE lanes(lane) AS (
+    (SELECT lane FROM sessions WHERE service = :service AND epoch_id = :epoch
+     ORDER BY lane LIMIT 1)
+    UNION ALL
+    SELECT (SELECT s.lane FROM sessions s
+            WHERE s.service = :service AND s.epoch_id = :epoch AND s.lane > lanes.lane
+            ORDER BY s.lane LIMIT 1)
+    FROM lanes WHERE lanes.lane IS NOT NULL
+)
+SELECT latest.* FROM lanes
+CROSS JOIN LATERAL (
+    SELECT * FROM sessions s
+    WHERE s.service = :service AND s.epoch_id = :epoch AND s.lane = lanes.lane
+    ORDER BY s.src_id DESC LIMIT 1
+) AS latest
+ORDER BY latest.lane
+"""
+
+
 async def current_sessions(db: AsyncSession, service: str) -> list[HistorySession]:
     """Each lane's latest session in the current epoch; none right after a reset."""
     view = await epoch_view(db, service)
-    query = (
-        select(HistorySession)
-        .where(HistorySession.service == service, HistorySession.epoch_id.in_(view.ids))
-        .ext(distinct_on(HistorySession.lane))
-        .order_by(HistorySession.lane, HistorySession.src_id.desc())
-    )
-    return list(await db.scalars(query))
+    if not view.ids:
+        return []
+    # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
+    statement = text(_LATEST_PER_LANE_SQL).bindparams(service=service, epoch=view.ids[0])
+    return list(await db.scalars(select(HistorySession).from_statement(statement)))
 
 
 @router.get("/current", response_model=CurrentOut)
