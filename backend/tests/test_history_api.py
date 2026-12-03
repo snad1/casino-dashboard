@@ -319,6 +319,16 @@ def test_current_is_each_lanes_latest_session_in_the_newest_epoch(
     assert all(s["ended_at"] is None for s in lanes)
 
 
+def test_current_walks_sparse_lanes_and_keeps_each_ones_newest_session(
+    viewer: TestClient, seed: Seed
+) -> None:
+    epoch = seed.epoch()
+    for src_id, lane in [(1, 7), (2, 2), (3, 7), (4, 40), (5, 2), (6, 7)]:
+        seed.session(epoch, src_id, lane=lane)
+    lanes = viewer.get(f"/{seed.service}/current").json()["lanes"]
+    assert [(s["lane"], s["id"]) for s in lanes] == [(2, 5), (7, 6), (40, 4)]
+
+
 def test_identical_queries_share_a_result_for_one_second(
     viewer: TestClient, seed: Seed, monkeypatch: pytest.MonkeyPatch
 ) -> None:
