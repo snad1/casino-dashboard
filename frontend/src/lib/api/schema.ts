@@ -3272,10 +3272,7 @@ export interface components {
 		};
 		/** TargetArgs */
 		TargetArgs: {
-			/**
-			 * Target
-			 * @default all
-			 */
+			/** Target */
 			target: number | 'all';
 		};
 		/** TelegramLoginIn */

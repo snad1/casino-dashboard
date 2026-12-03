@@ -35,7 +35,7 @@ BODIES: dict[str, dict[str, Any]] = {
     "lane_add": {"name": "friend-A", "copy_from": 2},
     "lane_remove": {"lane": 3},
     "lane_rename": {"lane": 15, "name": "night run"},
-    "reload": {},
+    "reload": {"target": 1},
     "config_set": {
         "changes": [
             {"key": "base_bet", "value": "0.0001", "lane": None},
@@ -391,6 +391,15 @@ def test_a_job_is_shown_to_who_may_run_it_and_hidden_from_others(
     fake_agent.reply = lambda request: [fail(request, "not_found")]
     _set_role(control_settings, account.id, Role.ADMIN)
     assert admin.get(f"/wolfbet/jobs/{job_id}").status_code == 404
+
+
+def test_a_lane_signal_without_a_target_is_refused(
+    signed_in_as: Any, fake_agent: FakeAgent
+) -> None:
+    client = signed_in_as(Role.OPERATOR, two_factor=True)
+    for action in ("pause", "resume", "reload"):
+        assert _post(client, action, body={}).status_code == 422, action
+    assert fake_agent.cmds() == []
 
 
 def test_body_models_match_the_agent_argument_contract() -> None:

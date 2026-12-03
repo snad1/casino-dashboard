@@ -440,10 +440,12 @@
             "type": "string"
           }
         ],
-        "default": "all",
         "title": "Target"
       }
     },
+    "required": [
+      "target"
+    ],
     "title": "TargetArgs",
     "type": "object"
   },
@@ -462,10 +464,12 @@
             "type": "string"
           }
         ],
-        "default": "all",
         "title": "Target"
       }
     },
+    "required": [
+      "target"
+    ],
     "title": "TargetArgs",
     "type": "object"
   },
@@ -502,10 +506,12 @@
             "type": "string"
           }
         ],
-        "default": "all",
         "title": "Target"
       }
     },
+    "required": [
+      "target"
+    ],
     "title": "TargetArgs",
     "type": "object"
   },

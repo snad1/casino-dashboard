@@ -20,6 +20,7 @@ from typing import Any
 
 PROTO_VERSION = 1
 MAX_REPLY_BYTES = 1 << 20
+BUSY_RETRY_S = 0.2
 _CONFIG_KEY = re.compile(r"[a-z][a-z0-9_.]{0,47}")
 
 
@@ -101,12 +102,31 @@ class AgentClient:
         await writer.wait_closed()
 
     async def call(
-        self, cmd: str, args: dict[str, Any] | None = None, *, limit_s: float | None = None
+        self,
+        cmd: str,
+        args: dict[str, Any] | None = None,
+        *,
+        limit_s: float | None = None,
+        retry_busy: bool = True,
     ) -> dict[str, Any]:
         """Send one request and return the reply's `data`; raises `AgentError` otherwise.
 
         `limit_s` replaces the client's timeout for this call, for commands the agent may run long.
+        A `busy` reply means the agent ran nothing (its connections were full), so it is tried
+        once more after a short wait; a control action passes `retry_busy=False`, because there
+        `busy` can also mean another action is still running and the user should hear so.
         """
+        try:
+            return await self._call_once(cmd, args, limit_s)
+        except AgentError as error:
+            if error.code != "busy" or not retry_busy:
+                raise
+        await asyncio.sleep(BUSY_RETRY_S)
+        return await self._call_once(cmd, args, limit_s)
+
+    async def _call_once(
+        self, cmd: str, args: dict[str, Any] | None, limit_s: float | None
+    ) -> dict[str, Any]:
         try:
             async with asyncio.timeout(limit_s or self.timeout):
                 reader, writer = await self._open(cmd, args or {})
