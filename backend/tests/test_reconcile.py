@@ -9,6 +9,7 @@ from typing import Any
 import asyncpg  # type: ignore[import-untyped]  # ships no type hints
 import pytest
 
+from app.ingest import reconcile as reconcile_module
 from app.ingest.reconcile import BOT_CONFIG, Reconciler, read_purge_days
 from app.ingest.tailer import LIVE_DB, Tailer
 from tests.wolfbet_db import BotDb, needs_wolfbet
@@ -47,6 +48,14 @@ async def drop_bet(pg: asyncpg.Connection, service: str, src_id: int) -> None:
 def details(row: dict[str, Any]) -> dict[str, Any]:
     parsed: dict[str, Any] = json.loads(row["details"])
     return parsed
+
+
+def one_bet_sessions(bot: BotDb, count: int) -> list[int]:
+    """Many short sessions, as a bot rotating seeds often makes them."""
+    sessions = [bot.session() for _ in range(count)]
+    for n, session in enumerate(sessions):
+        bot.bets(session, 1, T0 + timedelta(seconds=n))
+    return sessions
 
 
 async def test_clean_copy_has_no_mismatch(
@@ -108,7 +117,8 @@ async def test_bot_side_purge_is_not_a_mismatch(
     bot.conn.commit()
     row = await reconcile()
     assert (row["mismatched"], row["purged_upstream"]) == (0, 2)
-    assert {e["status"] for e in details(row)["sessions"]} == {"purged_upstream"}
+    # Purged sessions are counted, not listed: only sessions that need a look are.
+    assert details(row)["sessions"] == []
     bot.close()
 
 
@@ -224,3 +234,82 @@ async def test_a_stopped_bots_closed_database_is_still_reconciled(
         data.chmod(0o755)
     assert row is not None
     assert (row["sessions_checked"], row["mismatched"]) == (1, 0)
+
+
+async def test_sessions_are_compared_a_batch_at_a_time(
+    wolfbet: ModuleType,
+    tmp_path: Path,
+    pg: asyncpg.Connection,
+    service: str,
+    reconcile: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(reconcile_module, "SESSION_BATCH", 100)
+    bot = BotDb(wolfbet, tmp_path / LIVE_DB)
+    one_bet_sessions(bot, 1000)
+    await copy_all(pg, service, tmp_path)
+    reconciler = reconcile.reconciler
+    held: list[int] = []
+    timescale_totals = reconciler._timescale_totals
+
+    async def spy(*args: Any) -> Any:
+        totals = await timescale_totals(*args)
+        held.append(len(totals))
+        return totals
+
+    monkeypatch.setattr(reconciler, "_timescale_totals", spy)
+    row = await reconcile()
+    assert (row["kind"], row["sessions_checked"], row["mismatched"]) == ("full", 1000, 0)
+    assert max(held) <= 100
+    bot.close()
+
+
+async def test_a_gap_in_a_later_batch_is_still_a_mismatch(
+    wolfbet: ModuleType,
+    tmp_path: Path,
+    pg: asyncpg.Connection,
+    service: str,
+    reconcile: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(reconcile_module, "SESSION_BATCH", 100)
+    bot = BotDb(wolfbet, tmp_path / LIVE_DB)
+    sessions = one_bet_sessions(bot, 1000)
+    await copy_all(pg, service, tmp_path)
+    await drop_bet(pg, service, 950)
+    row = await reconcile()
+    assert (row["mismatched"], row["purged_upstream"]) == (1, 0)
+    assert details(row)["mismatched_sessions"] == [sessions[949]]
+    bot.close()
+
+
+async def test_sessions_purged_upstream_are_counted_without_checking_each(
+    wolfbet: ModuleType,
+    tmp_path: Path,
+    pg: asyncpg.Connection,
+    service: str,
+    reconcile: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(reconcile_module, "SESSION_BATCH", 100)
+    bot = BotDb(wolfbet, tmp_path / LIVE_DB)
+    old = one_bet_sessions(bot, 300)
+    live = bot.session()
+    bot.bets(live, 5, T0 + timedelta(hours=1))
+    await copy_all(pg, service, tmp_path)
+    bot.conn.executemany("DELETE FROM bets WHERE session_id = ?", [(s,) for s in old])
+    bot.conn.commit()
+    reconciler = reconcile.reconciler
+    verdicts: list[Any] = []
+    verdict = reconciler._verdict
+
+    async def spy(epoch_id: int, session: Any, *args: Any) -> str:
+        verdicts.append(session)
+        status: str = await verdict(epoch_id, session, *args)
+        return status
+
+    monkeypatch.setattr(reconciler, "_verdict", spy)
+    row = await reconcile()
+    assert (row["mismatched"], row["purged_upstream"], row["sessions_checked"]) == (0, 300, 1)
+    assert verdicts == [live]
+    bot.close()

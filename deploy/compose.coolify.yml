@@ -1,8 +1,9 @@
 # The Coolify deployment's source of truth; compose.yml is the host-only fallback.
-# Coolify copies no file besides this one and pulls every image before starting, so the app,
-# caddy and redis images come from GHCR with their config baked in (built and pushed by
-# .github/workflows/images.yml; IMAGE_TAG is latest, or a sha to roll back), and every bind source is an
-# absolute host path: Coolify rejects ${VAR} in volume sources.
+# A push to main reaches Coolify through the repo's GitHub webhook; Coolify clones that commit
+# and builds the api, caddy and redis images here, so deploys need no registry and no CI run.
+# Coolify copies no file besides this one into the running stack, so the Caddyfile and the Redis
+# ACL are baked into their images and every bind source is an absolute host path: Coolify
+# rejects ${VAR} in volume sources.
 name: ${COMPOSE_PROJECT_NAME:-wolfbet-dashboard}
 
 x-hardening: &hardening
@@ -18,7 +19,9 @@ x-hardening: &hardening
 
 x-app: &app
   <<: *hardening
-  image: ghcr.io/snad1/casino-dashboard-api:${IMAGE_TAG:-latest}
+  build:
+    context: ../backend
+  image: casino-dashboard-api:local
   user: "10001:10001"
   read_only: true
   tmpfs:
@@ -35,7 +38,7 @@ services:
     <<: *hardening
     image: timescale/timescaledb:2.32.0-pg16
     cpus: 1.0
-    mem_limit: 1g
+    mem_limit: 768m
     shm_size: 256m
     environment:
       POSTGRES_DB: dashboard
@@ -45,9 +48,9 @@ services:
     command:
       - postgres
       - -c
-      - shared_buffers=256MB
+      - shared_buffers=192MB
       - -c
-      - effective_cache_size=512MB
+      - effective_cache_size=384MB
       - -c
       - max_connections=50
     secrets:
@@ -65,7 +68,9 @@ services:
 
   redis:
     <<: *hardening
-    image: ghcr.io/snad1/casino-dashboard-redis:${IMAGE_TAG:-latest}
+    build:
+      context: ./redis
+    image: casino-dashboard-redis:local
     cpus: 0.25
     mem_limit: 320m
     read_only: true
@@ -235,7 +240,12 @@ services:
   # Serves the SPA and proxies /api and /ws on loopback only; the host nginx terminates TLS.
   caddy:
     <<: *hardening
-    image: ghcr.io/snad1/casino-dashboard-caddy:${IMAGE_TAG:-latest}
+    build:
+      context: ../frontend
+      dockerfile: ../deploy/caddy/Dockerfile
+      additional_contexts:
+        deploy: .
+    image: casino-dashboard-caddy:local
     cpus: 0.25
     mem_limit: 128m
     read_only: true

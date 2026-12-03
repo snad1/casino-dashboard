@@ -101,7 +101,7 @@ test('offline, a page shows the offline notice', async ({ page, context }) => {
 	await rig(page);
 	await controlled(page);
 	await context.setOffline(true);
-	await page.goto('/wolfbet/analytics');
+	await page.goto('/wolfbet');
 	await expect(page.getByRole('heading', { name: "You're offline" })).toBeVisible();
 	await expect(page.getByText('The dashboard needs a connection to show live data.')).toBeVisible();
 	await expect(page.getByRole('link', { name: 'Try again' })).toBeVisible();

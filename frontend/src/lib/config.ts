@@ -36,9 +36,43 @@ export function display(value: unknown): string {
 	return plainText(value);
 }
 
+/** A saved value as the user reads it: a coded choice by its name ("Martingale (2)"). */
+export function choiceLabel(keys: ConfigKey[], key: string, value: unknown): string {
+	const text = display(value);
+	return keys.find((k) => k.key === key)?.choice_labels?.[text] ?? text;
+}
+
+/** The field's plain name, or its key when the bot gives none. */
+export function fieldTitle(key: ConfigKey): string {
+	return key.title ?? key.key;
+}
+
+export interface FieldGroup {
+	/** Null for keys the bot puts in no section; they show without a heading. */
+	title: string | null;
+	keys: ConfigKey[];
+}
+
+/** Consecutive keys of one section together, in the order the bot sends them. */
+export function fieldGroups(keys: ConfigKey[]): FieldGroup[] {
+	const groups: FieldGroup[] = [];
+	for (const key of keys) {
+		const title = key.group ?? null;
+		const last = groups.at(-1);
+		if (last && last.title === title) last.keys.push(key);
+		else groups.push({ title, keys: [key] });
+	}
+	return groups;
+}
+
 /** A lane's settings waiting for a restart, as `key running -> saved, ...`. */
-export function pendingText(rows: ConfigOut['pending'][string]): string {
-	return rows.map((p) => `${p.key} ${display(p.running)} -> ${display(p.saved)}`).join(', ');
+export function pendingText(rows: ConfigOut['pending'][string], keys: ConfigKey[] = []): string {
+	return rows
+		.map(
+			(p) =>
+				`${p.key} ${choiceLabel(keys, p.key, p.running)} -> ${choiceLabel(keys, p.key, p.saved)}`
+		)
+		.join(', ');
 }
 
 export function overridden(config: ConfigOut, scope: Scope, key: string): boolean {

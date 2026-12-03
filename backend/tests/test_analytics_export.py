@@ -4,6 +4,7 @@ import csv
 import io
 import json
 from collections.abc import AsyncIterator
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -37,7 +38,8 @@ async def _clear(pg: asyncpg.Connection) -> None:
 async def history(
     wolfbet: ModuleType, tmp_path: Path, pg: asyncpg.Connection
 ) -> AsyncIterator[None]:
-    """An archived epoch with one session, then the live one with four across two lanes."""
+    """An archived epoch with one session, then the live one with four across two lanes,
+    each an hour of betting."""
     await _clear(pg)
     old = BotDb(wolfbet, tmp_path / LIVE_DB)
     old.session(lane=1, started="2026-01-01T10:00:00")
@@ -53,8 +55,13 @@ async def history(
         (2, "2026-01-08T09:00:00", "Mart"),
     ):
         session = bot.session(lane=lane, started=started)
-        bot.conn.execute("UPDATE sessions SET strategy = ? WHERE id = ?", (strategy, session))
+        begun = datetime.fromisoformat(started)
+        bot.conn.execute(
+            "UPDATE sessions SET strategy = ?, total_bets = 4, ended_at = ? WHERE id = ?",
+            (strategy, (begun + timedelta(hours=1)).isoformat(), session),
+        )
         bot.conn.commit()
+        bot.bets(session, 4, begun)
     bot.close()
     await copy_all(pg, SERVICE, tmp_path)
     yield

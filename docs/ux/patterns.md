@@ -26,9 +26,13 @@ Wireframes: [`wireframes/`](wireframes/) (dashboard, control, config, terminal, 
 
 | Width | Layout |
 |---|---|
-| ≥ 1280 px | Ticker header across the top; nav rail; three panes: sessions (left, 260 px), chart (centre) with the lane cards row under it, bet tape (right, 284 px); system panel along the bottom |
+| ≥ 1280 px | Sidebar on the left; ticker header across the top; three panes: sessions (left, 260 px), chart (centre) with the lane cards row under it, bet tape (right, 284 px); system panel along the bottom |
 | 768 to 1279 px | Two panes: sessions collapse into a drawer; the tape moves under the chart |
 | < 768 px | One column with a bottom tab bar (see section 9) |
+
+A service opens on **Overview** (`/<service>`): fixed numbers for a chosen window (Today, Yesterday, 7 days, 30 days or a custom date and time) as a grid of stat cards, then breakdowns, top sessions and export. **Live** (`/<service>/live`) holds the chart, daily cards, lanes and tape. The old `/<service>/analytics` link redirects to Overview with its query.
+
+**Sidebar:** the "Casino Bots" name with a die mark on top, then one icon and label per page, grouped by service, Admin and Telegram. A toggle collapses it to a 64 px icon rail; the choice is kept in `localStorage`. Hovering or focusing the rail widens it over the page, so labels stay one move away. In rail mode each link keeps its label as its accessible name.
 
 Panels keep fixed positions; there is no drag-and-drop layout in the first version. Gutter 16 px (`p-4`); radii from `--radius-md`. Wireframe: [`dashboard.svg`](wireframes/dashboard.svg).
 
@@ -36,7 +40,7 @@ Panels keep fixed positions; there is no drag-and-drop layout in the first versi
 
 **Observed:** a stats strip above the chart shows the pair, last price and 24 h change (Binance Spot).
 
-**We apply:** a sticky 56 px header with service name, balance, session profit/loss, bps, link status and the age of the last event. The status is one of `live`, `stale`, `down` or `events off`, the same values the lane snapshot uses. Each status has a word and an icon, not only a colour. The global "Stop all" sits at the far right, apart from navigation (section 8).
+**We apply:** a sticky 56 px header with service name, session profit/loss, bps, link status and one compact chip per account balance. Chips that do not fit the row wait behind a "+N" button that opens a grid, so the header never scrolls; with several keys each chip also picks that key for the page (`aria-pressed`), and "All keys" clears it. The profile menu sits at the far right (section 11). The status is one of `live`, `stale`, `down` or `events off`, the same values the lane snapshot uses. Each status has a word and an icon, not only a colour. The global "Stop all" sits at the far right, apart from navigation (section 8).
 
 **Accessibility:** status changes are announced through a polite live region, at most once per change.
 
@@ -130,13 +134,26 @@ Sample copy:
 **We apply:**
 
 - Below 768 px: a compact ticker (profit/loss, status, bps) with "Stop all"; then the chart, the lane cards stacked one per row, and a collapsed tape showing the last 5 bets.
-- A bottom tab bar: Live, Sessions, Control, Alerts.
+- A bottom tab bar with icons: Overview, Live, Sessions, Control, Alerts. A menu button in the header opens the full sidebar as a drawer; Escape, the backdrop or any navigation closes it.
+- The header drops the service name and bps below 640 px; every balance chip may move behind "+N".
 - Touch targets are at least 44 × 44 px (`--touch-target`). That is above the WCAG 2.5.8 minimum of 24 px.
 - Drawers and modals open full screen.
 
 Wireframe: [`mobile.svg`](wireframes/mobile.svg).
 
-## 10. Dark theme tokens
+## 10. Loaders
+
+**We apply:** feedback on every click, at once.
+
+- Navigation: a 2 px accent bar at the top of the page while the next route loads (`role="progressbar"`); it does not animate under `prefers-reduced-motion`.
+- Buttons: `Button` and `ActionButton` take `busy`, which disables the button, sets `aria-busy` and shows a spinner in front of the label.
+- First load of a page: a `Skeleton` with real text ("Loading the numbers...") and pulse blocks shaped like the content, in a `role="status"` region, so first paint is contentful.
+
+## 11. Profile menu
+
+**We apply:** one button with the user's initials replaces the old header dropdowns. It opens a panel with the email and roles, a "Switch service" list (health shown in words: "no events", "not installed"), a Two-factor link and Sign out. Switching keeps the same page for the new service where it exists, otherwise opens its Overview. Escape or a click outside closes the panel; Escape returns focus to the button (`aria-expanded`, `aria-controls`).
+
+## 12. Dark theme tokens
 
 **Observed:** dark trading UIs with a light option, and user-chosen up/down colours (FreqUI themes, Binance colour preference).
 

@@ -4,7 +4,7 @@ import lighthouse from 'lighthouse';
 import { STATE } from './stack';
 
 const PORT = 9333;
-const PAGES = ['/login', '/wolfbet', '/wolfbet/sessions/1/6'];
+const PAGES = ['/login', '/wolfbet', '/wolfbet/live', '/wolfbet/sessions/1/6'];
 const MIN = { accessibility: 0.95, 'best-practices': 0.9 };
 
 test('Lighthouse accessibility and best practices on the signed-in pages', async ({

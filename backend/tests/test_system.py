@@ -6,7 +6,7 @@ import structlog
 
 from app.agent_client import AgentError
 from app.live.aggregator import Aggregator
-from app.live.system import SystemPublisher
+from app.live.system import SharedMetrics, SystemPublisher
 from tests.test_aggregator import Clock, state
 
 METRICS = {
@@ -78,3 +78,27 @@ async def test_without_an_agent_only_publisher_counters_go_out() -> None:
     await SystemPublisher(hub, _aggregator(), None).publish_once()
     assert hub.sent[0]["agent"] == "unavailable"
     assert 2 in hub.sent[0]["publisher"]
+
+
+async def test_every_service_shares_one_metrics_read_a_second() -> None:
+    agent, now = FakeAgent(), [100.0]
+    shared = SharedMetrics(agent, clock=lambda: now[0])
+    hubs = [FakeHub() for _ in range(3)]
+    for hub in hubs:
+        await SystemPublisher(hub, _aggregator(), shared).publish_once()
+    assert agent.calls == ["metrics"]
+    assert all(hub.sent[0]["host"] == METRICS["host"] for hub in hubs)
+    now[0] += 1.0
+    await SystemPublisher(hubs[0], _aggregator(), shared).publish_once()
+    assert agent.calls == ["metrics", "metrics"]
+
+
+async def test_a_shared_failure_reads_as_unavailable_for_every_service() -> None:
+    agent = FakeAgent()
+    agent.failing = True
+    shared = SharedMetrics(agent, clock=lambda: 5.0)
+    hubs = [FakeHub(), FakeHub()]
+    for hub in hubs:
+        await SystemPublisher(hub, _aggregator(), shared).publish_once()
+    assert agent.calls == ["metrics"]
+    assert [hub.sent[0]["agent"] for hub in hubs] == ["unavailable", "unavailable"]

@@ -49,7 +49,7 @@ async function liveRig(page: import('@playwright/test').Page, snapshot: object =
 
 test('the header shows live totals and each lane state, and follows ticks', async ({ page }) => {
 	const socket = await liveRig(page);
-	await page.goto('/wolfbet');
+	await page.goto('/wolfbet/live');
 	const header = page.getByRole('banner');
 	await expect(header.getByRole('status')).toHaveText('Live');
 	await expect(header).toContainText('+0.40');
@@ -92,7 +92,7 @@ test('the header shows each key on its own and narrows to the key picked', async
 			}
 		}
 	});
-	await page.goto('/wolfbet');
+	await page.goto('/wolfbet/live');
 	const header = page.getByRole('banner');
 	await expect(header.getByRole('status')).toHaveText('Live');
 	const totals = header.getByRole('group', { name: 'Live totals' });
@@ -102,11 +102,17 @@ test('the header shows each key on its own and narrows to the key picked', async
 	await expect(totals).toContainText('12.5');
 	await expect(totals).not.toContainText('Bets');
 
-	await header.getByRole('combobox', { name: 'Key' }).selectOption('lakai');
+	const more = header.getByText(/^\+\d+$/);
+	if (await more.isVisible()) await more.click();
+	await header.getByRole('button', { name: /^lakai Balance/ }).click();
+	await expect(header.getByRole('button', { name: /^lakai Balance/ })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
 	await expect(totals).toContainText('Bets 4');
 	await expect(totals).toContainText('Balance 12.5');
 	await expect(totals).not.toContainText('3.65');
-	await header.getByText(/^Lanes:/).click();
+	await header.getByText(/^Lanes: \d+ betting/).click();
 	await expect(header.getByRole('list', { name: 'Lanes' }).getByRole('listitem')).toHaveText([
 		/Lane 5 · friend\s*Running/
 	]);
@@ -114,8 +120,8 @@ test('the header shows each key on its own and narrows to the key picked', async
 
 test('a signed-out socket sends the viewer to sign-in', async ({ page }) => {
 	const socket = await liveRig(page);
-	await page.goto('/wolfbet');
+	await page.goto('/wolfbet/live');
 	await expect(page.getByRole('banner').getByRole('status')).toHaveText('Live');
 	await socket(0).close({ code: 4401, reason: 'signed out' });
-	await expect(page).toHaveURL('/login?next=%2Fwolfbet');
+	await expect(page).toHaveURL('/login?next=%2Fwolfbet%2Flive');
 });

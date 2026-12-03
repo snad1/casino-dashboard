@@ -860,9 +860,9 @@ export interface paths {
 		/**
 		 * Get Analytics
 		 * @description The report for sessions started in the window (a bare `until` date counts whole), from
-		 *     the bot for the current epoch, or from history for an archived `epoch` or one `key` (the
-		 *     bot cannot split by key). A lane-only user gets one of their lanes, never a report over
-		 *     others; a key-only user gets their keys' sessions, from history.
+		 *     history, or from the bot for the current epoch while history is behind (never for an
+		 *     archived `epoch` or one `key`: the bot cannot split by key). A lane-only user gets one of
+		 *     their lanes, never a report over others; a key-only user gets their keys' sessions.
 		 */
 		get: operations['get_analytics__service__analytics_get'];
 		put?: never;
@@ -2307,11 +2307,17 @@ export interface components {
 		};
 		/** ConfigKey */
 		ConfigKey: {
+			/** Choice Labels */
+			choice_labels?: {
+				[key: string]: string;
+			} | null;
 			/** Choices */
 			choices?: string[] | null;
 			default?: components['schemas']['JsonValue'];
 			/** Format */
 			format?: string | null;
+			/** Group */
+			group?: string | null;
 			/** Help */
 			help?: string | null;
 			/** Key */
@@ -2332,6 +2338,8 @@ export interface components {
 			 */
 			owner_only: boolean;
 			rule_options?: components['schemas']['RuleOptions'] | null;
+			/** Title */
+			title?: string | null;
 			/**
 			 * Type
 			 * @enum {string}
@@ -3272,10 +3280,7 @@ export interface components {
 		};
 		/** TargetArgs */
 		TargetArgs: {
-			/**
-			 * Target
-			 * @default all
-			 */
+			/** Target */
 			target: number | 'all';
 		};
 		/** TelegramLoginIn */

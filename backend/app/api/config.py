@@ -56,7 +56,10 @@ class ConfigKey(BaseModel):
     key: str
     type: Literal["number", "integer", "boolean", "string"]
     help: str | None = None
+    title: str | None = None
+    group: str | None = None
     choices: list[str] | None = None
+    choice_labels: dict[str, str] | None = None
     min: float | None = None
     max: float | None = None
     off_allowed: bool
@@ -106,6 +109,10 @@ class PreviewOut(BaseModel):
     warnings: list[str]
 
 
+# Each read starts the bot's CLI cold, and three run at once; the agent allows them 30 s.
+READ_LIMIT_S = 30.0
+
+
 def _known_service(service: str) -> None:
     if not registry.is_enabled(service):
         raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_CONTROLLABLE)
@@ -140,9 +147,9 @@ async def get_config(service: ServiceName, request: Request, _: Writer) -> Confi
     agent = agent_or_error(request)
     try:
         schema_data, show_data, ids_data = await asyncio.gather(
-            agent.call(f"{service}.config_schema"),
-            agent.call(f"{service}.config_show"),
-            agent.call(f"{service}.lane_ids_enabled"),
+            agent.call(f"{service}.config_schema", limit_s=READ_LIMIT_S),
+            agent.call(f"{service}.config_show", limit_s=READ_LIMIT_S),
+            agent.call(f"{service}.lane_ids_enabled", limit_s=READ_LIMIT_S),
         )
     except AgentError as error:
         raise _agent_failed(error) from None
@@ -187,7 +194,9 @@ async def preview_config(
     """What saving `body` would change, checked by the bot as a real save is; writes nothing."""
     _known_service(service)
     try:
-        data = await agent_or_error(request).call(f"{service}.config_dry_run", config_pairs(body))
+        data = await agent_or_error(request).call(
+            f"{service}.config_dry_run", config_pairs(body), limit_s=READ_LIMIT_S
+        )
     except AgentError as error:
         raise _agent_failed(error) from None
     doc = _document(data)

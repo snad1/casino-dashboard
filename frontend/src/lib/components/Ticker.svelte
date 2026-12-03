@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { accounts, keysOf, lanesOf, type Account } from '#lib/accounts';
-	import { formatAmount, formatProfit } from '#lib/format';
+	import { accounts, keysOf, lanesOf } from '#lib/accounts';
+	import BalanceStrip from '#components/BalanceStrip';
+	import { formatProfit } from '#lib/format';
 	import { keyFilter } from '#lib/key-filter.svelte';
 	import { services } from '#lib/services.svelte';
 	import { LANE_STATUS_WORDS, laneLabel } from '#lib/lanes';
@@ -55,106 +56,69 @@
 	});
 
 	const label = (key: string) => keyFilter.label(service, key);
-	const balanceText = (account: Account) =>
-		account.balance === null ? '-' : `${formatAmount(account.balance)} ${account.currency}`;
 
 	onMount(() => void keyFilter.loadLabels(service));
 </script>
 
-<div class="flex min-w-0 flex-1 items-center gap-3 text-sm">
+<div class="flex min-w-0 flex-1 items-center gap-2 text-sm sm:gap-3">
 	{#if services.list.length <= 1}
-		<span class="font-semibold">{services.info(service)?.label ?? service}</span>
+		<span class="hidden shrink-0 font-display font-semibold sm:inline"
+			>{services.info(service)?.label ?? service}</span
+		>
 	{/if}
 	<span
-		class="rounded-sm px-2 py-0.5 text-xs {link === 'Live'
-			? 'bg-raised text-profit'
+		class="flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold {link ===
+		'Live'
+			? 'bg-profit-soft text-profit'
 			: 'bg-raised text-warn'}"
 		role="status"
-		aria-live="polite">{link}</span
+		aria-live="polite"
+		><span aria-hidden="true" class="size-1.5 rounded-full bg-current"></span>{link}</span
 	>
-	{#if keys.length > 1 || selected !== null}
-		<label class="flex items-center gap-1 text-muted">
-			<span class="sr-only sm:not-sr-only">Key</span>
-			<select
-				class="min-h-9 rounded-md border border-line-strong bg-surface px-2 text-ink"
-				value={selected ?? ''}
-				onchange={(event) => keyFilter.set(service, event.currentTarget.value || null)}
-			>
-				<option value="">All keys</option>
-				{#each [...new Set([...keys, ...(selected ? [selected] : [])])] as key (key)}
-					<option value={key}>{label(key)}</option>
-				{/each}
-			</select>
-		</label>
-	{/if}
 
-	<!-- A scrollable region must be reachable by keyboard so its overflow can be scrolled. -->
-	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-	<div
-		role="group"
-		aria-label="Live totals"
-		tabindex="0"
-		class="flex min-w-0 flex-1 items-center gap-4 overflow-x-auto focus-visible:outline-2 focus-visible:outline-focus"
-	>
-		{#if split}
-			{#each perAccount as account (`${account.key}|${account.currency}`)}
-				<span
-					class="flex shrink-0 items-center gap-2 rounded-md border border-line px-2 py-0.5"
-					aria-label="{label(account.key)}: balance {balanceText(account)}, profit {formatProfit(
-						account.profit
-					)}, {account.running} of {account.lanes.length} lanes betting"
-				>
-					<span class="font-medium">{label(account.key)}</span>
-					<span class="font-mono tabular-nums">{balanceText(account)}</span>
-					<span class="font-mono tabular-nums {account.profit < 0 ? 'text-loss' : 'text-profit'}"
-						>{formatProfit(account.profit)}</span
-					>
-					<span class="text-xs text-muted">{account.running}/{account.lanes.length} lanes</span>
-				</span>
-			{/each}
-		{:else}
-			{#key profit}
-				<span
-					class="font-mono font-semibold tabular-nums {profit < 0 ? 'text-loss' : 'text-profit'}"
-					class:flash-up={direction === 'up'}
-					class:flash-down={direction === 'down'}
-					aria-label="Session profit {formatProfit(profit)}"
-				>
-					<span aria-hidden="true">{profit < 0 ? '▼' : '▲'}</span>
-					{formatProfit(profit)}
-				</span>
-			{/key}
-			<span class="text-muted"
+	<div role="group" aria-label="Live totals" class="flex min-w-0 flex-1 items-center gap-x-4">
+		{#key profit}
+			<span
+				class="shrink-0 rounded-sm px-1 font-mono font-semibold tabular-nums {profit < 0
+					? 'text-loss'
+					: 'text-profit'}"
+				class:flash-up={direction === 'up'}
+				class:flash-down={direction === 'down'}
+				aria-label="Session profit {formatProfit(profit)}"
+			>
+				<span aria-hidden="true">{profit < 0 ? '▼' : '▲'}</span>
+				{formatProfit(profit)}
+			</span>
+		{/key}
+		{#if !split}
+			<span class="hidden shrink-0 text-muted md:inline"
 				>Bets <span class="font-mono text-ink tabular-nums">{sum('total_bets')}</span></span
 			>
-			<span class="text-muted"
+			<span class="hidden shrink-0 text-muted lg:inline"
 				>W/L <span class="font-mono text-ink tabular-nums">{sum('wins')}/{sum('losses')}</span
 				></span
 			>
-			{#each perAccount as account (`${account.key}|${account.currency}`)}
-				{#if account.balance !== null}
-					<span class="text-muted"
-						>Balance <span class="font-mono text-ink tabular-nums"
-							>{formatAmount(account.balance)}</span
-						>
-						{account.currency}</span
-					>
-				{/if}
-			{/each}
-			<span class="text-muted"
+			<span class="hidden shrink-0 text-muted xl:inline"
 				>ROI <span class="font-mono text-ink tabular-nums">{roi.toFixed(2)}%</span></span
 			>
-			<span class="text-muted"
-				>bps <span class="font-mono text-ink tabular-nums">{sum('bps_1s')}</span></span
-			>
-			{#if p50 !== null}
-				<span class="text-muted"
-					>API <span class="font-mono text-ink tabular-nums"
-						>{Math.round(p50)}/{Math.round(p99 ?? p50)} ms</span
-					></span
-				>
-			{/if}
 		{/if}
+		<span class="hidden shrink-0 text-muted sm:inline"
+			>bps <span class="font-mono text-ink tabular-nums">{sum('bps_1s')}</span></span
+		>
+		{#if p50 !== null && !split}
+			<span class="hidden shrink-0 text-muted xl:inline"
+				>API <span class="font-mono text-ink tabular-nums"
+					>{Math.round(p50)}/{Math.round(p99 ?? p50)} ms</span
+				></span
+			>
+		{/if}
+		<BalanceStrip
+			accounts={perAccount.filter((a) => a.balance !== null || keys.length > 1)}
+			several={keys.length > 1 || selected !== null}
+			{selected}
+			{label}
+			onselect={(key) => keyFilter.set(service, key)}
+		/>
 	</div>
 
 	{#if lanes.length}
@@ -164,7 +128,8 @@
 					? 'border-warn text-warn'
 					: 'border-line text-muted'}"
 			>
-				Lanes: {betting} betting{attention ? `, ${attention} need a look` : ''}
+				<span class="sr-only sm:not-sr-only">Lanes:</span>
+				{betting} betting{attention ? `, ${attention} need a look` : ''}
 			</summary>
 			<ul
 				aria-label="Lanes"

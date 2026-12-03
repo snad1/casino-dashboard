@@ -246,7 +246,7 @@ test('a busy agent shows its message as a toast', async ({ page }) => {
 
 test('the Lanes toolbar pauses every lane, and the header has no kill switch', async ({ page }) => {
 	const sent = await rig(page, operatorMe, { 'POST /wolfbet/control/pause': () => done });
-	await page.goto('/wolfbet');
+	await page.goto('/wolfbet/live');
 	await expect(page.getByRole('banner').getByRole('button', { name: 'Pause all' })).toHaveCount(0);
 	const killSwitch = page.getByRole('group', { name: 'All lanes' });
 	await expect(killSwitch.getByRole('button', { name: 'Resume all' })).toBeVisible();
@@ -265,7 +265,7 @@ test('a lane card pauses or stops only its own lane', async ({ page }) => {
 		'POST /wolfbet/control/pause': () => done,
 		'POST /wolfbet/control/lane_stop': () => done
 	});
-	await page.goto('/wolfbet');
+	await page.goto('/wolfbet/live');
 	const one = page.getByRole('article', { name: 'Lane 1' });
 	const two = page.getByRole('article', { name: 'Lane 2' });
 	await expect(one.getByRole('button', { name: 'Pause' })).toBeVisible();

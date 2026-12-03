@@ -58,6 +58,7 @@ class HistorySession(Base):
         Index("ix_sessions_service_epoch_key", "service", "epoch_id", "key_ref"),
         Index("ix_sessions_service_started", "service", "started_at"),
         Index("ix_sessions_service_lane_started", "service", "lane", "started_at"),
+        Index("ix_sessions_service_epoch_lane_src", "service", "epoch_id", "lane", "src_id"),
     )
 
     service: Mapped[str] = mapped_column(Text, primary_key=True)

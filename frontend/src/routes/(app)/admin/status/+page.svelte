@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Skeleton from '#ui/Skeleton';
 	import { onDestroy, onMount } from 'svelte';
 	import type { components } from '#lib/api/schema';
 	import { ApiError, unwrap } from '#lib/api/client';
@@ -40,7 +41,7 @@
 		<h1 class="text-xl font-semibold">Status</h1>
 		{#if error}<Notice tone="error">{error}</Notice>{/if}
 		{#if current === null}
-			<p class="text-sm text-muted" role="status">Loading status...</p>
+			<Skeleton label="Loading status..." />
 		{:else}
 			<p class="text-sm text-muted" role="status">
 				{warnings === 0 ? 'Everything is OK.' : `${warnings} need attention.`}

@@ -11,36 +11,51 @@ Object.assign(globalThis, {
 });
 
 describe('visibleLanes', () => {
-	it('keeps picked lanes that still exist, else shows every lane', () => {
-		expect(visibleLanes([2, 9], [1, 2, 4])).toEqual([2]);
-		expect(visibleLanes([9], [1, 2, 4])).toEqual([1, 2, 4]);
-		expect(visibleLanes(null, [1, 4])).toEqual([1, 4]);
+	it('shows every lane not hidden, or all when every one is hidden', () => {
+		expect(visibleLanes([2], [1, 2, 4])).toEqual([1, 4]);
+		expect(visibleLanes([1, 2, 4], [1, 2, 4])).toEqual([1, 2, 4]);
+		expect(visibleLanes([], [1, 4])).toEqual([1, 4]);
 	});
 });
 
 describe('laneShown', () => {
-	it('shows a lane that just started unless a live pick leaves it out', () => {
-		expect(laneShown(null, [1, 2], 7)).toBe(true);
-		expect(laneShown([2], [1, 2], 7)).toBe(false);
-		expect(laneShown([9], [1, 2], 7)).toBe(true);
+	it('shows a lane that was never hidden, one that started later included', () => {
+		expect(laneShown([], [1, 2], 7)).toBe(true);
+		expect(laneShown([2], [1, 2, 10], 10)).toBe(true);
+		expect(laneShown([2], [1, 2], 2)).toBe(false);
+		expect(laneShown([1, 2], [1, 2], 2)).toBe(true);
 	});
 });
 
 describe('laneFilter', () => {
 	beforeEach(() => store.clear());
 
-	it('keeps the pick per service in this browser and resets when every lane is back', () => {
-		laneFilter.set('wolfbet', [4, 2, 2]);
-		expect(laneFilter.get('wolfbet')).toEqual([2, 4]);
-		expect(store.get('casino.lanes.wolfbet')).toBe('2,4');
-		expect(laneFilter.get('goated')).toBeNull();
-		laneFilter.toggle('wolfbet', 1, [1, 2, 4]);
-		expect(laneFilter.get('wolfbet')).toBeNull();
-		expect(store.has('casino.lanes.wolfbet')).toBe(false);
+	it('keeps the hidden lanes per service and clears them when every lane is back', () => {
+		laneFilter.toggle('wolfbet', 2, [1, 2, 4]);
+		expect(laneFilter.hidden('wolfbet')).toEqual([2]);
+		expect(store.get('casino.lanes.hidden.wolfbet')).toBe('2');
+		expect(laneFilter.hidden('goated')).toEqual([]);
+		laneFilter.toggle('wolfbet', 2, [1, 2, 4]);
+		expect(laneFilter.hidden('wolfbet')).toEqual([]);
+		expect(store.has('casino.lanes.hidden.wolfbet')).toBe(false);
 	});
 
-	it('hides one lane out of all of them', () => {
-		laneFilter.toggle('shuffle', 3, [1, 3, 5]);
-		expect(laneFilter.get('shuffle')).toEqual([1, 5]);
+	it('shows only one lane and then all of them', () => {
+		laneFilter.show('shuffle', [3], [1, 3, 5]);
+		expect(laneFilter.hidden('shuffle')).toEqual([1, 5]);
+		laneFilter.show('shuffle', null, [1, 3, 5]);
+		expect(laneFilter.hidden('shuffle')).toEqual([]);
+	});
+
+	it('never hides every lane', () => {
+		laneFilter.toggle('duckdice', 1, [1, 2]);
+		laneFilter.toggle('duckdice', 2, [1, 2]);
+		expect(laneFilter.hidden('duckdice')).toEqual([]);
+	});
+
+	it('drops the older pick of shown lanes, which hid every new lane', () => {
+		store.set('casino.lanes.stake', '1,8,12');
+		expect(laneFilter.hidden('stake')).toEqual([]);
+		expect(store.has('casino.lanes.stake')).toBe(false);
 	});
 });

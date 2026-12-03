@@ -34,7 +34,7 @@ class AgentConfig:
     group: str | None = None
     max_request_bytes: int = 64 * 1024
     idle_timeout: float = 5.0
-    max_conns_per_peer: int = 4
+    max_conns_per_peer: int = 16
     replay_window_ms: int = 30_000
 
     def __repr__(self) -> str:

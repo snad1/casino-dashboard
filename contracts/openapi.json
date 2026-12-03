@@ -1141,6 +1141,20 @@
       },
       "ConfigKey": {
         "properties": {
+          "choice_labels": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Choice Labels"
+          },
           "choices": {
             "anyOf": [
               {
@@ -1168,6 +1182,17 @@
               }
             ],
             "title": "Format"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
           },
           "help": {
             "anyOf": [
@@ -1232,6 +1257,17 @@
                 "type": "null"
               }
             ]
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
           },
           "type": {
             "enum": [
@@ -4261,10 +4297,12 @@
                 "type": "string"
               }
             ],
-            "default": "all",
             "title": "Target"
           }
         },
+        "required": [
+          "target"
+        ],
         "title": "TargetArgs",
         "type": "object"
       },
@@ -6867,7 +6905,7 @@
     },
     "/{service}/analytics": {
       "get": {
-        "description": "The report for sessions started in the window (a bare `until` date counts whole), from\nthe bot for the current epoch, or from history for an archived `epoch` or one `key` (the\nbot cannot split by key). A lane-only user gets one of their lanes, never a report over\nothers; a key-only user gets their keys' sessions, from history.",
+        "description": "The report for sessions started in the window (a bare `until` date counts whole), from\nhistory, or from the bot for the current epoch while history is behind (never for an\narchived `epoch` or one `key`: the bot cannot split by key). A lane-only user gets one of\ntheir lanes, never a report over others; a key-only user gets their keys' sessions.",
         "operationId": "get_analytics__service__analytics_get",
         "parameters": [
           {

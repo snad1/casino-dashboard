@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Skeleton from '#ui/Skeleton';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import ActionButton from '#components/ActionButton';
@@ -104,7 +105,7 @@
 	{#if control.loadError}
 		<Notice tone="error">{control.loadError}</Notice>
 	{:else if !control.menu}
-		<p class="text-sm text-muted" role="status">Loading controls...</p>
+		<Skeleton label="Loading controls..." />
 	{:else}
 		{#if control.menu.running_job}
 			<Notice>
@@ -171,7 +172,9 @@
 						{/if}
 						{#if pending.length}
 							<div class="flex w-full flex-wrap items-center gap-3">
-								<p class="text-sm text-warn">Waiting for a restart: {pendingText(pending)}</p>
+								<p class="text-sm text-warn">
+									Waiting for a restart: {pendingText(pending, config?.keys)}
+								</p>
 								<Button onclick={() => void applyPending(lane)}>Apply at session end</Button>
 							</div>
 						{/if}

@@ -5,6 +5,7 @@ import {
 	LANE_NAME_HELP,
 	isUp,
 	laneActions,
+	laneFacts,
 	laneNameError,
 	lanePlan,
 	laneShares,
@@ -138,10 +139,14 @@ describe('lane card actions', () => {
 	});
 
 	it('offers start for a lane that is not betting, lane 1 included', () => {
-		for (const status of ['stopped', 'stale', 'down'] as const) {
+		for (const status of ['stopped', 'down'] as const) {
 			expect(names(3, status)).toEqual(['Start']);
 			expect(names(1, status)).toEqual(['Start']);
 		}
+	});
+
+	it('lets a quiet lane be stopped or restarted as well as started', () => {
+		expect(names(1, 'stale')).toEqual(['Start', 'Restart now', 'Stop']);
 	});
 
 	it('targets its own lane only', () => {
@@ -189,5 +194,32 @@ describe('keysText', () => {
 		expect(keysText([])).toBe('');
 		expect(keysText(['lakai'])).toBe('key lakai');
 		expect(keysText(['other', 'lakai'])).toBe('keys lakai, other');
+	});
+});
+
+describe('lane card facts', () => {
+	it('puts bet sizes and run profit first, then the longest runs, and drops the split', () => {
+		const facts = laneFacts({
+			session_id: 3,
+			total_bets: 120,
+			base_bet: 0.00000001,
+			current_bet: 0.00000004,
+			run_profit: 0.00034851,
+			max_win_streak: 12,
+			max_loss_streak: 9,
+			current_streak: -2,
+			bps_1s: 40,
+			lane_split: 'even'
+		});
+		expect(facts).toEqual([
+			['Session', '#3'],
+			['Bets', '120'],
+			['Base bet', '0.00000001'],
+			['Current bet', '0.00000004'],
+			['Run profit', '+0.00034851'],
+			['Longest', 'W12 / L9'],
+			['Streak', 'L2'],
+			['bps', '40']
+		]);
 	});
 });
