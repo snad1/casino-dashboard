@@ -99,6 +99,41 @@ def test_writers_get_the_schema_and_saved_values_without_secrets(
     ]
 
 
+def test_titles_groups_and_choice_names_reach_the_page_and_older_bots_still_load(
+    signed_in_as: Any, fake_agent: FakeAgent
+) -> None:
+    labelled = json.loads(json.dumps(SCHEMA))
+    strategy = {
+        "key": "strategy_key",
+        "type": "string",
+        "choices": ["1", "2"],
+        "choice_labels": {"1": "Flat Bet (1)", "2": "Martingale (2)"},
+        "title": "Strategy",
+        "group": "Strategy",
+        "off_allowed": False,
+        "aliases": [],
+        "default": "2",
+        "live_reload": False,
+        "lane_overridable": True,
+        "restart": "lane",
+        "help": "How the next bet is sized after a win or a loss",
+    }
+    labelled["keys"].insert(0, strategy)
+
+    def reply(request: dict[str, Any]) -> list[dict[str, Any]]:
+        if request["cmd"] == "wolfbet.config_schema":
+            return [ok(request, {"exit_code": 0, "stderr": "", "json": labelled})]
+        return _healthy(request)
+
+    fake_agent.reply = reply
+    keys = signed_in_as(Role.OPERATOR).get("/wolfbet/config").json()["keys"]
+    assert keys[0]["key"] == "strategy_key"
+    assert (keys[0]["title"], keys[0]["group"]) == ("Strategy", "Strategy")
+    assert keys[0]["choice_labels"] == {"1": "Flat Bet (1)", "2": "Martingale (2)"}
+    older = next(k for k in keys if k["key"] == "max_loss")
+    assert (older["title"], older["group"], older["choice_labels"]) == (None, None, None)
+
+
 def test_lane_ids_fall_back_to_the_count_when_the_bot_prints_none(
     signed_in_as: Any, fake_agent: FakeAgent
 ) -> None:

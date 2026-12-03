@@ -56,7 +56,10 @@ class ConfigKey(BaseModel):
     key: str
     type: Literal["number", "integer", "boolean", "string"]
     help: str | None = None
+    title: str | None = None
+    group: str | None = None
     choices: list[str] | None = None
+    choice_labels: dict[str, str] | None = None
     min: float | None = None
     max: float | None = None
     off_allowed: bool

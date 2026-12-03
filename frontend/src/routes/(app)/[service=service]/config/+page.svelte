@@ -12,6 +12,8 @@
 		fieldKind,
 		hasLiveChange,
 		initialEdits,
+		fieldGroups,
+		fieldTitle,
 		LANE_SPLIT,
 		laneScopes,
 		costLabel,
@@ -314,80 +316,92 @@
 							</div>
 						</li>
 					{/if}
-					{#each keys as key (key.key)}
-						{@const edit = edits[scope]?.[key.key]}
-						{#if edit}
-							{@const id = `field-${scope}-${key.key}`}
-							{@const ownerLocked = scope === BASE && key.owner_only && !isOwner}
-							{@const locked = (scope !== BASE && edit.useBase) || ownerLocked}
-							<li class="grid gap-1 sm:grid-cols-[14rem_1fr] sm:items-start sm:gap-4">
-								<div class="pt-3">
-									<label for={id} class="text-sm font-medium">{key.key}</label>
-									<span class="ml-2 {badgeClass(key.live_reload ? 'live' : 'restart')}"
-										>{costLabel(key.live_reload ? 'live' : 'restart', scope)}</span
-									>
-								</div>
-								<div class="flex flex-col gap-1">
-									{#if scope !== BASE}
-										<label class="flex min-h-11 items-center gap-2 text-sm">
-											<input
-												type="checkbox"
-												class="size-5"
-												bind:checked={edit.useBase}
-												onchange={() => {
-													if (edit.useBase && config) edit.value = display(config.base[key.key]);
-												}}
-											/>
-											Use base
-										</label>
-									{/if}
-									{#if fieldKind(key) === 'select'}
-										<select {id} class={input} disabled={locked} bind:value={edit.value}>
-											{#if key.off_allowed}<option value="">off</option>{/if}
-											{#each key.choices ?? [] as choice (choice)}
-												<option value={choice}>{choice}</option>
-											{/each}
-										</select>
-									{:else if fieldKind(key) === 'boolean'}
-										<select {id} class={input} disabled={locked} bind:value={edit.value}>
-											<option value="true">yes</option>
-											<option value="false">no</option>
-										</select>
-									{:else if fieldKind(key) === 'long' && key.rule_options}
-										<RulesBuilder
-											{id}
-											{input}
-											options={key.rule_options}
-											disabled={locked}
-											bind:value={edit.value}
-										/>
-									{:else if fieldKind(key) === 'long'}
-										<textarea
-											{id}
-											rows="4"
-											spellcheck="false"
-											class="{input} font-mono"
-											disabled={locked}
-											bind:value={edit.value}></textarea>
-									{:else}
-										<input
-											{id}
-											type="text"
-											inputmode={fieldKind(key) === 'number' ? 'decimal' : 'text'}
-											autocomplete="off"
-											class={input}
-											disabled={locked}
-											bind:value={edit.value}
-										/>
-									{/if}
-									<p class="text-xs text-muted">
-										{key.help ?? ''}{#if hint(key)}
-											<span class="block">{hint(key)}</span>{/if}{#if ownerLocked}
-											<span class="block">{OWNER_ONLY}</span>{/if}
-									</p>
-								</div>
+					{#each fieldGroups(keys) as group, g (g)}
+						{#if group.title}
+							<li class="border-t border-line pt-4 first:border-t-0 first:pt-0">
+								<h3 class="text-sm font-semibold tracking-wide text-muted uppercase">
+									{group.title}
+								</h3>
 							</li>
 						{/if}
+						{#each group.keys as key (key.key)}
+							{@const edit = edits[scope]?.[key.key]}
+							{#if edit}
+								{@const id = `field-${scope}-${key.key}`}
+								{@const ownerLocked = scope === BASE && key.owner_only && !isOwner}
+								{@const locked = (scope !== BASE && edit.useBase) || ownerLocked}
+								<li class="grid gap-1 sm:grid-cols-[14rem_1fr] sm:items-start sm:gap-4">
+									<div class="pt-3">
+										<label for={id} class="text-sm font-medium">{fieldTitle(key)}</label>
+										<span class="ml-2 {badgeClass(key.live_reload ? 'live' : 'restart')}"
+											>{costLabel(key.live_reload ? 'live' : 'restart', scope)}</span
+										>
+										{#if key.title}
+											<span class="block font-mono text-xs text-muted">{key.key}</span>
+										{/if}
+									</div>
+									<div class="flex flex-col gap-1">
+										{#if scope !== BASE}
+											<label class="flex min-h-11 items-center gap-2 text-sm">
+												<input
+													type="checkbox"
+													class="size-5"
+													bind:checked={edit.useBase}
+													onchange={() => {
+														if (edit.useBase && config) edit.value = display(config.base[key.key]);
+													}}
+												/>
+												Use base
+											</label>
+										{/if}
+										{#if fieldKind(key) === 'select'}
+											<select {id} class={input} disabled={locked} bind:value={edit.value}>
+												{#if key.off_allowed}<option value="">off</option>{/if}
+												{#each key.choices ?? [] as choice (choice)}
+													<option value={choice}>{key.choice_labels?.[choice] ?? choice}</option>
+												{/each}
+											</select>
+										{:else if fieldKind(key) === 'boolean'}
+											<select {id} class={input} disabled={locked} bind:value={edit.value}>
+												<option value="true">yes</option>
+												<option value="false">no</option>
+											</select>
+										{:else if fieldKind(key) === 'long' && key.rule_options}
+											<RulesBuilder
+												{id}
+												{input}
+												options={key.rule_options}
+												disabled={locked}
+												bind:value={edit.value}
+											/>
+										{:else if fieldKind(key) === 'long'}
+											<textarea
+												{id}
+												rows="4"
+												spellcheck="false"
+												class="{input} font-mono"
+												disabled={locked}
+												bind:value={edit.value}></textarea>
+										{:else}
+											<input
+												{id}
+												type="text"
+												inputmode={fieldKind(key) === 'number' ? 'decimal' : 'text'}
+												autocomplete="off"
+												class={input}
+												disabled={locked}
+												bind:value={edit.value}
+											/>
+										{/if}
+										<p class="text-xs text-muted">
+											{key.help ?? ''}{#if hint(key)}
+												<span class="block">{hint(key)}</span>{/if}{#if ownerLocked}
+												<span class="block">{OWNER_ONLY}</span>{/if}
+										</p>
+									</div>
+								</li>
+							{/if}
+						{/each}
 					{/each}
 				</ul>
 			</div>
@@ -425,7 +439,7 @@
 			{/if}
 
 			{#if preview && previewFresh}
-				<ConfigDiff {preview} costs lanes={live.lanes} />
+				<ConfigDiff {preview} costs lanes={live.lanes} keys={config.keys} />
 			{/if}
 		{/if}
 	</div>

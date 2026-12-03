@@ -172,7 +172,9 @@
 						{/if}
 						{#if pending.length}
 							<div class="flex w-full flex-wrap items-center gap-3">
-								<p class="text-sm text-warn">Waiting for a restart: {pendingText(pending)}</p>
+								<p class="text-sm text-warn">
+									Waiting for a restart: {pendingText(pending, config?.keys)}
+								</p>
 								<Button onclick={() => void applyPending(lane)}>Apply at session end</Button>
 							</div>
 						{/if}
