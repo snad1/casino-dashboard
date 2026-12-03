@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { laneFilter, laneShown } from '#lib/lane-filter.svelte';
+	import { laneFilter, laneShown, visibleLanes } from '#lib/lane-filter.svelte';
 	import { slotOf } from '#lib/series';
 	import { formatAmount, formatProfit } from '#lib/format';
 	import type { TapeRow } from '#lib/live/protocol';
@@ -15,9 +15,9 @@
 
 	const keyOf = (row: TapeRow) => `${row.lane}:${row.seq}:${row.ts_ms}`;
 	const known = $derived(Object.keys(live.lanes).map(Number));
-	const picked = $derived(service === undefined ? null : laneFilter.get(service));
+	const hidden = $derived(service === undefined ? [] : laneFilter.hidden(service));
 	const current = $derived(
-		picked === null ? live.tape : live.tape.filter((r) => laneShown(picked, known, r.lane))
+		hidden.length === 0 ? live.tape : live.tape.filter((r) => laneShown(hidden, known, r.lane))
 	);
 	const shown = $derived(paused ? frozen : current);
 	const waiting = $derived.by(() => {
@@ -55,7 +55,9 @@
 	onfocusout={leave}
 >
 	<div class="flex items-center justify-between gap-2 text-sm">
-		<span class="text-muted">{picked === null ? 'All lanes' : `Lanes ${picked.join(', ')}`}</span>
+		<span class="text-muted"
+			>{hidden.length === 0 ? 'All lanes' : `Lanes ${visibleLanes(hidden, known).join(', ')}`}</span
+		>
 		<!-- Always present so keyboard users can stop the tape: focusing it pauses, as hovering does. -->
 		<button
 			type="button"

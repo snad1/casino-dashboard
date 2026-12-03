@@ -16,7 +16,9 @@ const SNAPSHOT = {
 			base_bet: 0.0001,
 			current_bet: 0.0004,
 			lane_split: 'even',
-			run_profit: 0.25
+			run_profit: 0.25,
+			max_win_streak: 6,
+			max_loss_streak: 4
 		},
 		2: { status: 'running', session_id: 8, profit: -0.1, total_bets: 4, current_streak: -2 },
 		3: {
@@ -103,12 +105,26 @@ test('each lane gets a card with its state, bet sizes and stop reason', async ({
 	await expect(first).toContainText('W3');
 	await expect(first).toContainText('Base bet 0.0001');
 	await expect(first).toContainText('Current bet 0.0004');
-	await expect(first).toContainText('Split even');
+	await expect(first).not.toContainText('Split');
+	await expect(first).toContainText('Longest W6 / L4');
 	await expect(first).toContainText('Run profit +0.25');
 	await expect(page.getByRole('article', { name: 'Lane 2' })).toContainText('L2');
 	const third = page.getByRole('article', { name: 'Lane 3' });
 	await expect(third).toContainText('Stopped');
 	await expect(third).toContainText('Stopped: Max profit reached');
+});
+
+test('a lane hidden on this browser says so above the cards, and one click shows it again', async ({
+	page
+}) => {
+	await page.addInitScript(() => localStorage.setItem('casino.lanes.hidden.wolfbet', '2'));
+	await rig(page);
+	await page.goto('/wolfbet/live');
+	await expect(page.getByRole('article')).toHaveCount(2);
+	await expect(page.getByText('Showing 2 of 3 lanes.')).toBeVisible();
+	await page.getByRole('button', { name: 'Show all lanes' }).click();
+	await expect(page.getByRole('article')).toHaveCount(3);
+	await expect(page.getByText(/Showing \d of \d lanes/)).toHaveCount(0);
 });
 
 test('the system panel shows host, units, drops and history lag', async ({ page }) => {

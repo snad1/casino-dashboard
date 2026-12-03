@@ -1,6 +1,7 @@
 import type { ConfigOut } from '#lib/config';
 import type { ActionBody, ActionName } from '#lib/control';
-import type { Lanes, LaneStatus } from '#lib/live/protocol';
+import { formatAmount, formatProfit } from '#lib/format';
+import type { LaneFields, Lanes, LaneStatus } from '#lib/live/protocol';
 
 export type Split = 'none' | 'budget' | 'bet' | 'both';
 
@@ -124,6 +125,9 @@ export function laneActions(n: number, status: LaneStatus): LaneAction[] {
 	};
 	const stop: LaneAction = { name: 'lane_stop', body: { lane: n }, label: 'Stop', danger: true };
 	const start: LaneAction = { name: 'lane_start', body: { lane: n }, label: 'Start' };
+	// A stale lane sent no event lately: its process may still run, so it can be stopped or
+	// restarted as well as started.
+	if (status === 'stale') return [start, restartNow, stop];
 	if (!isUp(status)) return [start];
 	switch (status) {
 		case 'running':
@@ -177,4 +181,26 @@ export function laneNameError(name: string): string | null {
 /** The Config page tab that edits lane `n`: lane 1 is the base config. */
 export function configTab(n: number): string {
 	return n <= 1 ? 'base' : String(n);
+}
+
+/**
+ * A lane card's facts, most used first: the bet sizes and run profit, then the longest win and
+ * loss runs of the session, then the current streak and speed.
+ */
+export function laneFacts(lane: LaneFields): [string, string][] {
+	const money = (value: number | null | undefined) =>
+		typeof value === 'number' ? formatAmount(value) : 'n/a';
+	const streak = lane.current_streak ?? 0;
+	return [
+		['Session', lane.session_id ? `#${lane.session_id}` : 'none'],
+		['Bets', String(lane.total_bets ?? 0)],
+		['Base bet', money(lane.base_bet)],
+		['Current bet', money(lane.current_bet)],
+		...(typeof lane.run_profit === 'number'
+			? [['Run profit', formatProfit(lane.run_profit)] as [string, string]]
+			: []),
+		['Longest', `W${lane.max_win_streak ?? 0} / L${lane.max_loss_streak ?? 0}`],
+		['Streak', streak > 0 ? `W${streak}` : streak < 0 ? `L${-streak}` : '0'],
+		['bps', String(lane.bps_1s ?? 0)]
+	];
 }

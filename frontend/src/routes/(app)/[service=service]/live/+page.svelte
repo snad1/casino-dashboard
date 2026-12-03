@@ -17,7 +17,7 @@
 	import { serviceSource } from '#lib/history-source';
 	import { lanesOf } from '#lib/accounts';
 	import { keyFilter } from '#lib/key-filter.svelte';
-	import { laneFilter, laneShown } from '#lib/lane-filter.svelte';
+	import { laneFilter, laneShown, visibleLanes } from '#lib/lane-filter.svelte';
 	import { liveFor } from '#lib/live/index';
 	import { laneScope } from '#lib/permissions';
 	import { session } from '#lib/session.svelte';
@@ -118,16 +118,31 @@
 			{:else if panel.id === 'lanes' && page.params.service}
 				{@const live = liveFor(page.params.service)}
 				{@const known = Object.keys(live.lanes).map(Number)}
-				{@const picked = laneFilter.get(page.params.service)}
+				{@const hidden = laneFilter.hidden(page.params.service)}
+				{@const showing = visibleLanes(
+					hidden,
+					known.filter((n) => n >= 1)
+				)}
 				{#if !laneOnly}
 					<div class="mt-2">
 						<KillSwitch />
 					</div>
 				{/if}
+				{#if showing.length < known.filter((n) => n >= 1).length}
+					<p class="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
+						Showing {showing.length} of {known.filter((n) => n >= 1).length} lanes.
+						<button
+							type="button"
+							class="min-h-9 rounded-md border border-line px-2.5 text-ink hover:border-line-strong focus-visible:outline-2 focus-visible:outline-focus"
+							onclick={() => laneFilter.show(page.params.service ?? '', null, known)}
+							>Show all lanes</button
+						>
+					</p>
+				{/if}
 				<div class="mt-2 grid gap-3 sm:grid-cols-2">
 					{#each Object.entries(lanesOf(live.lanes, keyFilter.get(page.params.service)))
 						.map(([n, lane]) => [Number(n), lane] as const)
-						.filter(([n]) => n >= 1 && laneShown(picked, known, n))
+						.filter(([n]) => n >= 1 && laneShown(hidden, known, n))
 						.sort(([a], [b]) => a - b) as [n, lane] (n)}
 						<LaneCard {n} {lane} service={laneOnly ? undefined : page.params.service} />
 					{:else}

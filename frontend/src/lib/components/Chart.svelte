@@ -89,8 +89,8 @@
 			.filter((n) => n >= 1)
 			.sort((a, b) => a - b)
 	);
-	const picked = $derived(laneFilter.get(service));
-	const shownLanes = $derived(knownLanes.filter((n) => laneShown(picked, knownLanes, n)));
+	const hiddenLanes = $derived(laneFilter.hidden(service));
+	const shownLanes = $derived(knownLanes.filter((n) => laneShown(hiddenLanes, knownLanes, n)));
 	const byKey = $derived(metric === 'balance' && source.keySeries !== undefined);
 	const legend: LegendEntry[] = $derived(order.map(entryOf));
 	const summary = $derived(
@@ -125,7 +125,7 @@
 	const token = (name: string) =>
 		getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 	const toChart = (p: Point) => ({ time: p.time as UTCTimestamp, value: p.value });
-	const shown = (lane: number) => laneShown(picked, knownLanes, lane);
+	const shown = (lane: number) => laneShown(hiddenLanes, knownLanes, lane);
 
 	function readEvery(): number {
 		if (typeof localStorage === 'undefined') return 0;
@@ -179,7 +179,8 @@
 			lineStyle: dashed ? 2 : 0,
 			priceLineVisible: bold,
 			lastValueVisible: bold || id.startsWith('key:'),
-			visible: !hidden[id]
+			visible: !hidden[id],
+			priceFormat: { type: 'price' as const, precision: 8, minMove: 0.00000001 }
 		};
 	}
 
@@ -410,7 +411,7 @@
 	}
 
 	function only(lane: number | null) {
-		laneFilter.set(service, lane === null ? null : [lane]);
+		laneFilter.show(service, lane === null ? null : [lane], knownLanes);
 	}
 
 	function setEvery(value: number) {
@@ -443,7 +444,7 @@
 	});
 
 	$effect(() => {
-		void picked;
+		void hiddenLanes;
 		untrack(() => {
 			if (chart) reload();
 		});
@@ -461,7 +462,8 @@
 			chart = lib.createChart(container, {
 				autoSize: true,
 				timeScale: { timeVisible: true, secondsVisible: true },
-				crosshair: { mode: lib.CrosshairMode.Normal }
+				crosshair: { mode: lib.CrosshairMode.Normal },
+				localization: { priceFormatter: formatAmount }
 			});
 			applyTheme();
 			chart.timeScale().subscribeVisibleLogicalRangeChange(onVisibleRange);
