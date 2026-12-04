@@ -182,6 +182,41 @@ test('a bad lane name keeps Add lane and Rename disabled', async ({ page }) => {
 	await expect(two.getByRole('button', { name: 'Rename' })).toBeDisabled();
 });
 
+test('faucet mode disables Add lane with the reason the bot gives', async ({ page }) => {
+	const { socket } = await rig(page, operatorMe);
+	await page.goto('/wolfbet/lanes');
+	const each = page.getByRole('region', { name: 'Each lane' });
+	await each.getByRole('textbox', { name: 'Name', exact: true }).fill('night run');
+	await expect(each.getByRole('button', { name: 'Add lane' })).toBeEnabled();
+
+	socket().send(
+		JSON.stringify({ op: 'tick', topic: 'svc:wolfbet', lanes: { 1: { faucet: true } }, tape: [] })
+	);
+	const add = each.getByRole('button', { name: 'Add lane' });
+	await expect(add).toBeDisabled();
+	await expect(add).toHaveAccessibleDescription(/Faucet mode can't run with parallel lanes/);
+
+	await page.goto('/wolfbet/control');
+	await expect(page.getByRole('heading', { name: 'Problems' })).toBeVisible();
+	await expect(page.getByText('Faucet mode', { exact: true })).toHaveCount(0);
+	socket().send(
+		JSON.stringify({ op: 'tick', topic: 'svc:wolfbet', lanes: { 1: { faucet: true } }, tape: [] })
+	);
+	await expect(page.getByText('Faucet mode', { exact: true })).toBeVisible();
+
+	await page.goto('/wolfbet/live');
+	const one = page.getByRole('article', { name: 'Lane 1' });
+	await expect(one).toBeVisible();
+	await expect(one.getByText('Faucet mode', { exact: true })).toHaveCount(0);
+	socket().send(
+		JSON.stringify({ op: 'tick', topic: 'svc:wolfbet', lanes: { 1: { faucet: true } }, tape: [] })
+	);
+	await expect(one.getByText('Faucet mode', { exact: true })).toBeVisible();
+	await expect(
+		page.getByRole('article', { name: 'Lane 2 · friend-A' }).getByText('Faucet mode')
+	).toHaveCount(0);
+});
+
 test('each lane is renamed, restarted or removed on its own; lane 1 has no Remove', async ({
 	page
 }) => {

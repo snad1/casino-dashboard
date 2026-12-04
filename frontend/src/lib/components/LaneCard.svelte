@@ -11,6 +11,7 @@
 	import type { LaneFields, LaneStatus } from '#lib/live/protocol';
 	import { slotOf } from '#lib/series';
 	import ActionButton from './ActionButton.svelte';
+	import FaucetBadge from './FaucetBadge.svelte';
 
 	let {
 		n,
@@ -38,11 +39,16 @@
 >
 	<header class="flex items-center justify-between">
 		<h3 id="lane-{n}-title" class="font-semibold break-all">{laneTitle(n, lane.name)}</h3>
-		<span
-			class="rounded-sm border px-2 py-0.5 text-xs {GOOD.has(status)
-				? 'border-line text-muted'
-				: 'border-warn text-warn'}">{WORDS[status]}</span
-		>
+		<span class="flex items-center gap-1">
+			{#if lane.faucet === true}
+				<FaucetBadge />
+			{/if}
+			<span
+				class="rounded-sm border px-2 py-0.5 text-xs {GOOD.has(status)
+					? 'border-line text-muted'
+					: 'border-warn text-warn'}">{WORDS[status]}</span
+			>
+		</span>
 	</header>
 	<p
 		class="font-mono text-lg font-semibold tabular-nums {profit < 0 ? 'text-loss' : 'text-profit'}"
