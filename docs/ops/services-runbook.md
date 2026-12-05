@@ -131,11 +131,11 @@ Tick a cell when the step is done on the VPS.
 
 | Step | goated | CryptoGames | DuckDice | Shuffle | Stake |
 |---|---|---|---|---|---|
-| 1 Bot up to date | 2026-11-27 | 2026-12-02 | 2026-12-04 | | |
-| 2 Keys in the vault | 2026-11-27 | 2026-12-02 | 2026-12-04 | | |
-| 3 Events | 2026-11-27 | 2026-12-02 | 2026-12-04 | | |
-| 4 Agent | 2026-11-27 | 2026-12-02 | 2026-12-04 | | |
-| 5 Dashboard | 2026-11-27 | 2026-12-02 | 2026-12-04 | | |
-| 6 Updates | 2026-11-27 | 2026-12-02 | 2026-12-04 | | |
-| 7 Check | open: tape and Stop/Start lane 2 | 2026-12-02 | 2026-12-04; open: faucet badge live check | | |
+| 1 Bot up to date | 2026-11-27 | 2026-12-02 | 2026-12-04 | 2026-12-05 | |
+| 2 Keys in the vault | 2026-11-27 | 2026-12-02 | 2026-12-04 | 2026-12-05 | |
+| 3 Events | 2026-11-27 | 2026-12-02 | 2026-12-04 | 2026-12-05 | |
+| 4 Agent | 2026-11-27 | 2026-12-02 | 2026-12-04 | 2026-12-05 | |
+| 5 Dashboard | 2026-11-27 | 2026-12-02 | 2026-12-04 | 2026-12-05 | |
+| 6 Updates | 2026-11-27 | 2026-12-02 | 2026-12-04 | 2026-12-05 | |
+| 7 Check | open: tape and Stop/Start lane 2 | 2026-12-02 | 2026-12-04; open: faucet badge live check | 2026-12-05, no bets; open: tape and Stop/Start lane 2 at the first session | |
 | 8 Stake extras | n/a | n/a | n/a | n/a | |
