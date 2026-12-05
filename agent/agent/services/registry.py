@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from agent.config import ConfigError
 from agent.files import FileStore
-from agent.services import cryptogames, duckdice, goated, stake, wolfbet
+from agent.services import cryptogames, duckdice, goated, shuffle, stake, wolfbet
 from agent.services.common import BotService
 
 
@@ -21,6 +21,7 @@ SERVICES: dict[str, ServiceModule] = {
     "cryptogames": ServiceModule(cryptogames.build, cryptogames.UNIT),
     "stake": ServiceModule(stake.build, stake.UNIT),
     "duckdice": ServiceModule(duckdice.build, duckdice.UNIT),
+    "shuffle": ServiceModule(shuffle.build, shuffle.UNIT),
 }
 
 

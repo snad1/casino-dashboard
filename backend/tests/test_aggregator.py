@@ -21,6 +21,11 @@ from app.adapters.duckdice.events import (
     DuckDiceStateEvent,
 )
 from app.adapters.goated.events import GoatedBetEvent, GoatedLifecycleEvent, GoatedStateEvent
+from app.adapters.shuffle.events import (
+    ShuffleBetEvent,
+    ShuffleLifecycleEvent,
+    ShuffleStateEvent,
+)
 from app.adapters.stake.events import StakeBetEvent, StakeLifecycleEvent, StakeStateEvent
 from app.adapters.wolfbet.events import BetEvent, LifecycleEvent, StateEvent
 from app.live.aggregator import STALE_AFTER_S, TAPE_SIZE, Aggregator, Tick, run_ticker
@@ -695,6 +700,47 @@ class TestStake:
         aggregator.apply(stake_bet(seq=1))
         stop = {"kind": "stop", "data": {"reason": "Profit target reached"}}
         aggregator.apply(StakeLifecycleEvent.model_validate(_stake("lifecycle", stop, 2)))
+        lane = aggregator.lanes[2]
+        assert (lane.stopped, lane.stop_reason) == (True, "Profit target reached")
+
+
+def _shuffle(kind: str, payload: dict[str, Any], seq: int = 0) -> dict[str, Any]:
+    return {**_envelope(kind, 2, seq, 1_000_000), "svc": "shuffle", "payload": payload}
+
+
+def shuffle_bet(seq: int = 0) -> ShuffleBetEvent:
+    payload = goated_bet().payload.model_dump()
+    return ShuffleBetEvent.model_validate(_shuffle("bet", payload, seq))
+
+
+class TestShuffle:
+    def test_a_shuffle_bet_updates_its_lane_and_the_tape(self) -> None:
+        aggregator = Aggregator("shuffle", clock=Clock())
+        aggregator.apply(ShuffleStateEvent.model_validate(_shuffle("state", {"currency": "usdt"})))
+        aggregator.apply(shuffle_bet(seq=1))
+        tick = aggregator.tick()
+        assert tick.tape_new == [
+            {
+                "lane": 2,
+                "seq": 1,
+                "ts_ms": 1_000_000,
+                "amount": 0.001,
+                "multiplier": 2.5,
+                "result": 2.31,
+                "state": "loss",
+                "profit": -0.001,
+                "balance": 12.0,
+                "display": "2.31x",
+            }
+        ]
+        lane = tick.snapshot_diff[2]
+        assert (lane["total_bets"], lane["losses"], lane["balance"]) == (1, 1, 12.0)
+
+    def test_a_shuffle_stop_is_read(self) -> None:
+        aggregator = Aggregator("shuffle", clock=Clock())
+        aggregator.apply(shuffle_bet(seq=1))
+        stop = {"kind": "stop", "data": {"reason": "Profit target reached"}}
+        aggregator.apply(ShuffleLifecycleEvent.model_validate(_shuffle("lifecycle", stop, 2)))
         lane = aggregator.lanes[2]
         assert (lane.stopped, lane.stop_reason) == (True, "Profit target reached")
 

@@ -42,6 +42,11 @@ from app.adapters.goated.events import (
     GoatedLifecycleEvent,
     GoatedStateEvent,
 )
+from app.adapters.shuffle.events import (
+    ShuffleBetEvent,
+    ShuffleLifecycleEvent,
+    ShuffleStateEvent,
+)
 from app.adapters.stake.events import StakeBetEvent, StakeLifecycleEvent, StakeStateEvent
 from app.adapters.wolfbet.events import BetEvent, LifecycleEvent, StateEvent
 from app.live.consumer import Gap
@@ -233,7 +238,12 @@ class Aggregator:
         lane.agent_running = True
         if isinstance(
             item,
-            BetEvent | GoatedBetEvent | CryptoGamesBetEvent | StakeBetEvent | DuckDiceBetEvent,
+            BetEvent
+            | GoatedBetEvent
+            | CryptoGamesBetEvent
+            | StakeBetEvent
+            | DuckDiceBetEvent
+            | ShuffleBetEvent,
         ):
             self._bet(lane, item, now)
         elif isinstance(
@@ -242,7 +252,8 @@ class Aggregator:
             | GoatedStateEvent
             | CryptoGamesStateEvent
             | StakeStateEvent
-            | DuckDiceStateEvent,
+            | DuckDiceStateEvent
+            | ShuffleStateEvent,
         ):
             self._state(lane, item.payload)
         elif isinstance(
@@ -251,14 +262,20 @@ class Aggregator:
             | GoatedLifecycleEvent
             | CryptoGamesLifecycleEvent
             | StakeLifecycleEvent
-            | DuckDiceLifecycleEvent,
+            | DuckDiceLifecycleEvent
+            | ShuffleLifecycleEvent,
         ):
             self._lifecycle(lane, item.payload.kind, item.payload.data, item.ts_ms)
 
     def _bet(
         self,
         lane: Lane,
-        event: BetEvent | GoatedBetEvent | CryptoGamesBetEvent | StakeBetEvent | DuckDiceBetEvent,
+        event: BetEvent
+        | GoatedBetEvent
+        | CryptoGamesBetEvent
+        | StakeBetEvent
+        | DuckDiceBetEvent
+        | ShuffleBetEvent,
         now: float,
     ) -> None:
         bet = event.payload
