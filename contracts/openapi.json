@@ -36,6 +36,24 @@
         "title": "Accepted",
         "type": "object"
       },
+      "AccountFieldOut": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "label"
+        ],
+        "title": "AccountFieldOut",
+        "type": "object"
+      },
       "ActionOut": {
         "properties": {
           "confirm": {
@@ -2171,12 +2189,29 @@
       "JsonValue": {},
       "KeyIn": {
         "additionalProperties": false,
-        "description": "A new vault entry: a casino `key`, a `proxy` URL that carries a password, or the\nTelegram bot token.",
+        "description": "A new vault entry: a casino `key`, an `account` login, a `proxy` URL that carries a\npassword, or the Telegram bot token.",
         "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "maxProperties": 8,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account",
+            "writeOnly": true
+          },
           "kind": {
             "default": "key",
             "enum": [
               "key",
+              "account",
               "proxy",
               "telegram"
             ],
@@ -2190,14 +2225,20 @@
             "type": "string"
           },
           "secret": {
-            "maxLength": 4096,
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Secret",
-            "type": "string",
             "writeOnly": true
           }
         },
         "required": [
-          "secret",
           "label"
         ],
         "title": "KeyIn",
@@ -2216,6 +2257,7 @@
           "kind": {
             "enum": [
               "key",
+              "account",
               "proxy",
               "telegram"
             ],
@@ -3237,18 +3279,38 @@
       },
       "RotateIn": {
         "additionalProperties": false,
-        "description": "A key's new secret: write-only, never stored by the dashboard.",
+        "description": "A key's new secret, or a login's fields: write-only, never stored by the dashboard.",
         "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "maxProperties": 8,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account",
+            "writeOnly": true
+          },
           "secret": {
-            "maxLength": 4096,
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Secret",
-            "type": "string",
             "writeOnly": true
           }
         },
-        "required": [
-          "secret"
-        ],
         "title": "RotateIn",
         "type": "object"
       },
@@ -3470,6 +3532,13 @@
       },
       "ServiceOut": {
         "properties": {
+          "account_fields": {
+            "items": {
+              "$ref": "#/components/schemas/AccountFieldOut"
+            },
+            "title": "Account Fields",
+            "type": "array"
+          },
           "ctl": {
             "title": "Ctl",
             "type": "string"
@@ -3503,7 +3572,8 @@
           "label",
           "ctl",
           "installed",
-          "live"
+          "live",
+          "account_fields"
         ],
         "title": "ServiceOut",
         "type": "object"
@@ -6905,7 +6975,7 @@
     },
     "/{service}/analytics": {
       "get": {
-        "description": "The report for sessions started in the window (a bare `until` date counts whole), from\nhistory, or from the bot for the current epoch while history is behind (never for an\narchived `epoch` or one `key`: the bot cannot split by key). A lane-only user gets one of\ntheir lanes, never a report over others; a key-only user gets their keys' sessions.",
+        "description": "The report for the bets placed in the window (a bare `until` date counts whole), from\nhistory, or with no window from the bot for the current epoch while history is behind\n(never for an archived `epoch` or one `key`: the bot cannot split by key, nor cut a\nsession at a window's edge). A lane-only user gets one of\ntheir lanes, never a report over others; a key-only user gets their keys' sessions.",
         "operationId": "get_analytics__service__analytics_get",
         "parameters": [
           {
@@ -7052,7 +7122,7 @@
     },
     "/{service}/analytics/export": {
       "get": {
-        "description": "The window's sessions, the ones the report counts, oldest first, as a download.",
+        "description": "The sessions that bet in the window, the ones the report counts, oldest first, as a\ndownload, each with its whole-session figures.",
         "operationId": "export_analytics__service__analytics_export_get",
         "parameters": [
           {

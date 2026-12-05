@@ -21,6 +21,7 @@ from app.adapters.duckdice.events import (
     DuckDiceStateEvent,
 )
 from app.adapters.goated.events import GoatedBetEvent, GoatedLifecycleEvent, GoatedStateEvent
+from app.adapters.stake.events import StakeBetEvent, StakeLifecycleEvent, StakeStateEvent
 from app.adapters.wolfbet.events import BetEvent, LifecycleEvent, StateEvent
 from app.live.aggregator import STALE_AFTER_S, TAPE_SIZE, Aggregator, Tick, run_ticker
 from app.live.consumer import Gap
@@ -612,6 +613,47 @@ class TestCryptoGames:
         aggregator.apply(
             CryptoGamesLifecycleEvent.model_validate(_cryptogames("lifecycle", stop, 2))
         )
+        lane = aggregator.lanes[2]
+        assert (lane.stopped, lane.stop_reason) == (True, "Profit target reached")
+
+
+def _stake(kind: str, payload: dict[str, Any], seq: int = 0) -> dict[str, Any]:
+    return {**_envelope(kind, 2, seq, 1_000_000), "svc": "stake", "payload": payload}
+
+
+def stake_bet(seq: int = 0) -> StakeBetEvent:
+    payload = goated_bet().payload.model_dump()
+    return StakeBetEvent.model_validate(_stake("bet", payload, seq))
+
+
+class TestStake:
+    def test_a_stake_bet_updates_its_lane_and_the_tape(self) -> None:
+        aggregator = Aggregator("stake", clock=Clock())
+        aggregator.apply(StakeStateEvent.model_validate(_stake("state", {"currency": "usdt"})))
+        aggregator.apply(stake_bet(seq=1))
+        tick = aggregator.tick()
+        assert tick.tape_new == [
+            {
+                "lane": 2,
+                "seq": 1,
+                "ts_ms": 1_000_000,
+                "amount": 0.001,
+                "multiplier": 2.5,
+                "result": 2.31,
+                "state": "loss",
+                "profit": -0.001,
+                "balance": 12.0,
+                "display": "2.31x",
+            }
+        ]
+        lane = tick.snapshot_diff[2]
+        assert (lane["total_bets"], lane["losses"], lane["balance"]) == (1, 1, 12.0)
+
+    def test_a_stake_stop_is_read(self) -> None:
+        aggregator = Aggregator("stake", clock=Clock())
+        aggregator.apply(stake_bet(seq=1))
+        stop = {"kind": "stop", "data": {"reason": "Profit target reached"}}
+        aggregator.apply(StakeLifecycleEvent.model_validate(_stake("lifecycle", stop, 2)))
         lane = aggregator.lanes[2]
         assert (lane.stopped, lane.stop_reason) == (True, "Profit target reached")
 

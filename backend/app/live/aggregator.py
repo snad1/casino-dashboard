@@ -36,7 +36,13 @@ from app.adapters.duckdice.events import (
     DuckDiceLifecycleEvent,
     DuckDiceStateEvent,
 )
-from app.adapters.goated.events import GoatedBetEvent, GoatedLifecycleEvent, GoatedStateEvent
+from app.adapters.goated.events import (
+    GoatedBetEvent,
+    GoatedBetPayload,
+    GoatedLifecycleEvent,
+    GoatedStateEvent,
+)
+from app.adapters.stake.events import StakeBetEvent, StakeLifecycleEvent, StakeStateEvent
 from app.adapters.wolfbet.events import BetEvent, LifecycleEvent, StateEvent
 from app.live.consumer import Gap
 
@@ -222,10 +228,18 @@ class Aggregator:
         lane.last_seen = now
         lane.last_event_ts_ms = item.ts_ms
         lane.agent_running = True
-        if isinstance(item, BetEvent | GoatedBetEvent | CryptoGamesBetEvent | DuckDiceBetEvent):
+        if isinstance(
+            item,
+            BetEvent | GoatedBetEvent | CryptoGamesBetEvent | StakeBetEvent | DuckDiceBetEvent,
+        ):
             self._bet(lane, item, now)
         elif isinstance(
-            item, StateEvent | GoatedStateEvent | CryptoGamesStateEvent | DuckDiceStateEvent
+            item,
+            StateEvent
+            | GoatedStateEvent
+            | CryptoGamesStateEvent
+            | StakeStateEvent
+            | DuckDiceStateEvent,
         ):
             self._state(lane, item.payload)
         elif isinstance(
@@ -233,6 +247,7 @@ class Aggregator:
             LifecycleEvent
             | GoatedLifecycleEvent
             | CryptoGamesLifecycleEvent
+            | StakeLifecycleEvent
             | DuckDiceLifecycleEvent,
         ):
             self._lifecycle(lane, item.payload.kind, item.payload.data, item.ts_ms)
@@ -240,7 +255,7 @@ class Aggregator:
     def _bet(
         self,
         lane: Lane,
-        event: BetEvent | GoatedBetEvent | CryptoGamesBetEvent | DuckDiceBetEvent,
+        event: BetEvent | GoatedBetEvent | CryptoGamesBetEvent | StakeBetEvent | DuckDiceBetEvent,
         now: float,
     ) -> None:
         bet = event.payload
@@ -280,7 +295,7 @@ class Aggregator:
             "profit": bet.profit,
             "balance": bet.balance_after,
         }
-        if isinstance(event, GoatedBetEvent) and event.payload.result_display:
+        if isinstance(event.payload, GoatedBetPayload) and event.payload.result_display:
             row["display"] = event.payload.result_display
         self._tape.append(row)
         self._tape_new.append(row)

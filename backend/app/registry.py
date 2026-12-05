@@ -16,6 +16,8 @@ from app.adapters.duckdice import DuckDiceAdapter
 from app.adapters.duckdice.control import ACTIONS as DUCKDICE_ACTIONS
 from app.adapters.goated import GoatedAdapter
 from app.adapters.goated.control import ACTIONS as GOATED_ACTIONS
+from app.adapters.stake import StakeAdapter
+from app.adapters.stake.control import ACTIONS as STAKE_ACTIONS
 from app.adapters.wolfbet import WolfBetAdapter
 from app.adapters.wolfbet.control import ACTIONS as WOLFBET_ACTIONS
 
@@ -54,6 +56,7 @@ class ServiceEntry:
     controls: Mapping[str, ControlAction]
     files: BotFiles
     bets: BetColumns = WOLFBET_BETS
+    account_fields: tuple[tuple[str, str], ...] = ()
 
 
 KNOWN: dict[str, ServiceEntry] = {
@@ -85,6 +88,20 @@ KNOWN: dict[str, ServiceEntry] = {
             ".cryptogames_autobot.db", ".cryptogames_autobot-*.db", ".cryptogames_autobot.json"
         ),
         BetColumns("b.multiplier", "b.rule", "NULL"),
+    ),
+    "stake": ServiceEntry(
+        "stake",
+        "Stake",
+        "stakectl",
+        StakeAdapter,
+        STAKE_ACTIONS,
+        BotFiles(".stake_autobot.db", ".stake_autobot-*.db", ".stake_autobot.json"),
+        BetColumns("b.multiplier_target", "NULL", "NULL"),
+        (
+            ("access_token", "Access token (x-access-token)"),
+            ("lockdown_token", "Lockdown token (x-lockdown-token)"),
+            ("cookie", "Cookie header"),
+        ),
     ),
     # DuckDice stores the win chance it bet on as bet_value, so WolfBet's columns fit.
     "duckdice": ServiceEntry(

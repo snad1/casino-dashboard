@@ -22,12 +22,18 @@ router = APIRouter(tags=["services"])
 _EVERY_SERVICE = frozenset({Role.OWNER, Role.ADMIN, Role.OPERATOR, Role.VIEWER})
 
 
+class AccountFieldOut(BaseModel):
+    name: str
+    label: str
+
+
 class ServiceOut(BaseModel):
     name: str
     label: str
     ctl: str
     installed: bool | None
     live: bool
+    account_fields: list[AccountFieldOut]
 
 
 def _live(pipeline: LivePipeline | None, now_ms: float) -> bool:
@@ -70,6 +76,10 @@ async def services(
                 ctl=entry.ctl,
                 installed=pipeline.resync.installed if pipeline is not None else None,
                 live=_live(pipeline, now_ms),
+                account_fields=[
+                    AccountFieldOut(name=field, label=label)
+                    for field, label in entry.account_fields
+                ],
             )
         )
     return out

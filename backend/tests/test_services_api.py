@@ -85,7 +85,8 @@ def test_an_admin_sees_every_enabled_service_with_its_names(
         (WOLFBET, "WolfBet", "wolfctl"),
         (DEMO, "Demo", "democtl"),
     ]
-    assert set(body[0]) == {"name", "label", "ctl", "installed", "live"}
+    assert set(body[0]) == {"name", "label", "ctl", "installed", "live", "account_fields"}
+    assert body[0]["account_fields"] == []
 
 
 @pytest.mark.parametrize("role", [Role.OPERATOR, Role.VIEWER])
