@@ -1,3 +1,5 @@
+export type BlockReason = 'cloudflare' | 'kasada' | 'worker_key' | 'flaresolverr' | 'login';
+
 /** One lane as the api's live model reports it; a tick carries only the changed keys. */
 export interface LaneFields {
 	session_id?: number | null;
@@ -16,6 +18,8 @@ export interface LaneFields {
 	lane_split?: string | null;
 	/** True while the lane bets the free faucet balance (DuckDice); absent for other bots. */
 	faucet?: boolean | null;
+	/** Who stops the lane from betting, as the bot names it (Stake); null when nothing does. */
+	block_reason?: BlockReason | null;
 	/** The lane's own name; null while it is still `Lane K`. */
 	name?: string | null;
 	run_profit?: number | null;
