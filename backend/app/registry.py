@@ -16,6 +16,8 @@ from app.adapters.duckdice import DuckDiceAdapter
 from app.adapters.duckdice.control import ACTIONS as DUCKDICE_ACTIONS
 from app.adapters.goated import GoatedAdapter
 from app.adapters.goated.control import ACTIONS as GOATED_ACTIONS
+from app.adapters.shuffle import ShuffleAdapter
+from app.adapters.shuffle.control import ACTIONS as SHUFFLE_ACTIONS
 from app.adapters.stake import StakeAdapter
 from app.adapters.stake.control import ACTIONS as STAKE_ACTIONS
 from app.adapters.wolfbet import WolfBetAdapter
@@ -111,6 +113,15 @@ KNOWN: dict[str, ServiceEntry] = {
         DuckDiceAdapter,
         DUCKDICE_ACTIONS,
         BotFiles(".duckdice_autobot.db", ".duckdice_autobot-*.db", ".duckdice_autobot.json"),
+    ),
+    "shuffle": ServiceEntry(
+        "shuffle",
+        "Shuffle",
+        "shufflectl",
+        ShuffleAdapter,
+        SHUFFLE_ACTIONS,
+        BotFiles(".shuffle_autobot.db", ".shuffle_autobot-*.db", ".shuffle_autobot.json"),
+        BetColumns("b.multiplier_target", "NULL", "NULL"),
     ),
 }
 
