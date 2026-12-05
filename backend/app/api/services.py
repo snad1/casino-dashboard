@@ -25,6 +25,7 @@ _EVERY_SERVICE = frozenset({Role.OWNER, Role.ADMIN, Role.OPERATOR, Role.VIEWER})
 class AccountFieldOut(BaseModel):
     name: str
     label: str
+    optional: bool
 
 
 class ServiceOut(BaseModel):
@@ -77,8 +78,8 @@ async def services(
                 installed=pipeline.resync.installed if pipeline is not None else None,
                 live=_live(pipeline, now_ms),
                 account_fields=[
-                    AccountFieldOut(name=field, label=label)
-                    for field, label in entry.account_fields
+                    AccountFieldOut(name=f.name, label=f.label, optional=f.optional)
+                    for f in entry.account_fields
                 ],
             )
         )

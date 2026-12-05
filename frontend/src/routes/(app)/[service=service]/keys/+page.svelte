@@ -222,7 +222,7 @@
 					{#each loginFields as field, i (field.name)}
 						<div class="sm:col-span-2">
 							<Field
-								label={field.label}
+								label={field.optional ? `${field.label} (optional)` : field.label}
 								type="password"
 								bind:value={() => login[field.name] ?? '', (v) => (login[field.name] = v)}
 								autocomplete="off"
@@ -323,7 +323,9 @@
 													{#each loginFields as field, i (field.name)}
 														<div class="min-w-64 flex-1">
 															<Field
-																label="New {field.label.toLowerCase()}"
+																label="New {field.label.toLowerCase()}{field.optional
+																	? ' (optional)'
+																	: ''}"
 																type="password"
 																bind:value={
 																	() => newLogin[field.name] ?? '',

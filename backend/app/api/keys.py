@@ -173,22 +173,23 @@ def key_id_for(label: str) -> str:
 
 
 def _secret_for(service: str, body: RotateIn) -> str | dict[str, str]:
-    """The single secret, or the login as the service's fields in order; a missing one is
-    named, never a value."""
+    """The single secret, or the login as the service's fields in order, an absent optional
+    one as ""; a missing required one is named, never a value."""
     if body.secret is not None:
         return body.secret
     account = body.account or {}
-    fields = [name for name, _ in registry.KNOWN[service].account_fields]
+    specs = registry.KNOWN[service].account_fields
+    fields = [f.name for f in specs]
     if not fields:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, NO_ACCOUNTS)
     if set(account) - set(fields):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, UNKNOWN_FIELD)
-    for name in fields:
-        if not account.get(name):
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"{name} is missing")
+    for f in specs:
+        if not f.optional and not account.get(f.name):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"{f.name} is missing")
     if not _SECRET.fullmatch(account[fields[0]]):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"{fields[0]}: {INVALID_KEY}")
-    return {name: account[name] for name in fields}
+    return {name: account.get(name) or "" for name in fields}
 
 
 def _known(service: str) -> None:
