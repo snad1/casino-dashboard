@@ -95,7 +95,7 @@ def test_others_are_refused_presets(signed_in_as: Any, fake_agent: FakeAgent, ro
 
 def test_the_owner_saves_presets(signed_in_as: Any, fake_agent: FakeAgent) -> None:
     client = signed_in_as(Role.OWNER)
-    changes = [
+    changes: list[dict[str, Any]] = [
         {"key": "key_ref", "value": "snad", "preset": "dice-2gale"},
         {"key": "preset", "value": "dice-2gale", "lane": 1},
     ]
