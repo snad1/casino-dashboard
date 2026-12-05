@@ -10,6 +10,8 @@
 	import { control } from '#lib/control.svelte';
 	import { formatAmount } from '#lib/format';
 	import {
+		FAUCET_LANES_REASON,
+		faucetOn,
 		LANE_STATUS_WORDS,
 		laneNameError,
 		lanePlan,
@@ -68,6 +70,7 @@
 			.sort((a, b) => a.n - b.n)
 	);
 	const newNameError = $derived(newName === '' ? null : laneNameError(newName));
+	const faucet = $derived(faucetOn(live.lanes));
 	const addBody = $derived(
 		copyFrom === '' ? { name: newName } : { name: newName, copy_from: Number(copyFrom) }
 	);
@@ -267,14 +270,16 @@
 						{/each}
 					</select>
 				</label>
-				{#if newName !== '' && newNameError === null}
+				{#if !faucet && newName !== '' && newNameError === null}
 					<ActionButton name="lane_add" body={addBody} label="Add lane" />
 				{:else}
-					<Button variant="secondary" disabled>Add lane</Button>
+					<Button variant="secondary" disabled aria-describedby="new-name-help">Add lane</Button>
 				{/if}
 				<p id="new-name-help" class="w-full text-xs {newNameError ? 'text-loss' : 'text-muted'}">
-					{newNameError ??
-						'The new lane starts betting with its own number. It shows here once it reports.'}
+					{faucet
+						? FAUCET_LANES_REASON
+						: (newNameError ??
+							'The new lane starts betting with its own number. It shows here once it reports.')}
 				</p>
 			</form>
 

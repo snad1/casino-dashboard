@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from app.adapters.base import ControlAction, ServiceAdapter
 from app.adapters.cryptogames import CryptoGamesAdapter
 from app.adapters.cryptogames.control import ACTIONS as CRYPTOGAMES_ACTIONS
+from app.adapters.duckdice import DuckDiceAdapter
+from app.adapters.duckdice.control import ACTIONS as DUCKDICE_ACTIONS
 from app.adapters.goated import GoatedAdapter
 from app.adapters.goated.control import ACTIONS as GOATED_ACTIONS
 from app.adapters.stake import StakeAdapter
@@ -100,6 +102,15 @@ KNOWN: dict[str, ServiceEntry] = {
             ("lockdown_token", "Lockdown token (x-lockdown-token)"),
             ("cookie", "Cookie header"),
         ),
+    ),
+    # DuckDice stores the win chance it bet on as bet_value, so WolfBet's columns fit.
+    "duckdice": ServiceEntry(
+        "duckdice",
+        "DuckDice",
+        "duckctl",
+        DuckDiceAdapter,
+        DUCKDICE_ACTIONS,
+        BotFiles(".duckdice_autobot.db", ".duckdice_autobot-*.db", ".duckdice_autobot.json"),
     ),
 }
 

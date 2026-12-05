@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { ConfigOut } from './config';
 import {
 	configTab,
+	FAUCET_LANES_REASON,
+	faucetOn,
 	LANE_NAME_HELP,
 	isUp,
 	laneActions,
@@ -221,5 +223,22 @@ describe('lane card facts', () => {
 			['Streak', 'L2'],
 			['bps', '40']
 		]);
+	});
+});
+
+describe('faucet mode', () => {
+	it('is on when any lane reports it, and off when none does or the bot sends nothing', () => {
+		expect(faucetOn({ 1: { faucet: true } })).toBe(true);
+		expect(faucetOn({ 1: { faucet: false }, 2: { faucet: true } })).toBe(true);
+		expect(faucetOn({ 1: { faucet: false } })).toBe(false);
+		expect(faucetOn({ 1: { status: 'running' } })).toBe(false);
+		expect(faucetOn({ 1: { faucet: null } })).toBe(false);
+		expect(faucetOn({})).toBe(false);
+	});
+
+	it("gives the bot's own refusal of a second lane", () => {
+		expect(FAUCET_LANES_REASON).toBe(
+			"Faucet mode can't run with parallel lanes: the faucet balance can't be split. Set lanes=1 or faucet off."
+		);
 	});
 });

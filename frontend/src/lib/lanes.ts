@@ -103,6 +103,16 @@ export interface LaneAction {
 	danger?: boolean;
 }
 
+/** The bot's own refusal of a second lane while faucet mode is on (DuckDice). */
+export const FAUCET_LANES_REASON =
+	"Faucet mode can't run with parallel lanes: the faucet balance can't be split. " +
+	'Set lanes=1 or faucet off.';
+
+/** Whether any lane reports faucet mode on; only DuckDice sends the field. */
+export function faucetOn(lanes: Lanes): boolean {
+	return Object.values(lanes).some((lane) => lane.faucet === true);
+}
+
 /** Whether a lane with this live status has a process to stop (else it can only be started). */
 export function isUp(status: LaneStatus | undefined): boolean {
 	return status === 'running' || status === 'paused' || status === 'events_off';

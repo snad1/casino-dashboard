@@ -31,6 +31,11 @@ from app.adapters.cryptogames.events import (
     CryptoGamesLifecycleEvent,
     CryptoGamesStateEvent,
 )
+from app.adapters.duckdice.events import (
+    DuckDiceBetEvent,
+    DuckDiceLifecycleEvent,
+    DuckDiceStateEvent,
+)
 from app.adapters.goated.events import (
     GoatedBetEvent,
     GoatedBetPayload,
@@ -122,6 +127,7 @@ class Lane:
     base_bet: float | None = None
     current_bet: float | None = None
     lane_split: str | None = None
+    faucet: bool | None = None
     name: str | None = None
     run_profit: float | None = None
     stop_reason: str | None = None
@@ -222,22 +228,34 @@ class Aggregator:
         lane.last_seen = now
         lane.last_event_ts_ms = item.ts_ms
         lane.agent_running = True
-        if isinstance(item, BetEvent | GoatedBetEvent | CryptoGamesBetEvent | StakeBetEvent):
+        if isinstance(
+            item,
+            BetEvent | GoatedBetEvent | CryptoGamesBetEvent | StakeBetEvent | DuckDiceBetEvent,
+        ):
             self._bet(lane, item, now)
         elif isinstance(
-            item, StateEvent | GoatedStateEvent | CryptoGamesStateEvent | StakeStateEvent
+            item,
+            StateEvent
+            | GoatedStateEvent
+            | CryptoGamesStateEvent
+            | StakeStateEvent
+            | DuckDiceStateEvent,
         ):
             self._state(lane, item.payload)
         elif isinstance(
             item,
-            LifecycleEvent | GoatedLifecycleEvent | CryptoGamesLifecycleEvent | StakeLifecycleEvent,
+            LifecycleEvent
+            | GoatedLifecycleEvent
+            | CryptoGamesLifecycleEvent
+            | StakeLifecycleEvent
+            | DuckDiceLifecycleEvent,
         ):
             self._lifecycle(lane, item.payload.kind, item.payload.data, item.ts_ms)
 
     def _bet(
         self,
         lane: Lane,
-        event: BetEvent | GoatedBetEvent | CryptoGamesBetEvent | StakeBetEvent,
+        event: BetEvent | GoatedBetEvent | CryptoGamesBetEvent | StakeBetEvent | DuckDiceBetEvent,
         now: float,
     ) -> None:
         bet = event.payload
@@ -344,6 +362,8 @@ class Aggregator:
                 setattr(lane, key, float(state[key]))
         if isinstance(state.get("lane_split"), str):
             lane.lane_split = state["lane_split"]
+        if isinstance(state.get("faucet"), bool):
+            lane.faucet = state["faucet"]
         if "lane_name" in state:
             name = state["lane_name"]
             if name is None or (isinstance(name, str) and 0 < len(name) <= LANE_NAME_MAX):
@@ -428,6 +448,7 @@ class Aggregator:
             "base_bet": lane.base_bet,
             "current_bet": lane.current_bet,
             "lane_split": lane.lane_split,
+            "faucet": lane.faucet,
             "name": lane.name,
             "run_profit": lane.run_profit,
             "stop_reason": lane.stop_reason,
