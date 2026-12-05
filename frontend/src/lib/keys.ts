@@ -3,11 +3,13 @@ import type { ConfigKey } from '#lib/config';
 
 export type VaultKey = components['schemas']['KeyOut'];
 export type KeyKind = VaultKey['kind'];
+export type AccountField = components['schemas']['AccountFieldOut'];
 
 const KEY_ID = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const SECRET = /^[\x21-\x7e]{8,4096}$/;
 // eslint-disable-next-line no-control-regex -- a label must not carry control characters
 const CONTROL = /[\x00-\x1f\x7f]/;
+const LOGIN_LINE = /^[\x20-\x7e]{0,8192}$/;
 const PROXY_SCHEMES = ['http://', 'https://', 'socks5://'];
 const TG_TOKEN = /^\d{5,12}:[A-Za-z0-9_-]{30,64}$/;
 export const TG_KEY_ID = 'telegram';
@@ -43,16 +45,32 @@ export function secretError(kind: KeyKind, value: string): string | null {
 	return null;
 }
 
+/** Why a login can't be saved: its first empty field, a bad first secret or a value that is
+ * not printable on one line. Null when it can. Never repeats a value. */
+export function accountError(
+	fields: AccountField[],
+	values: Record<string, string>
+): string | null {
+	for (const { name } of fields) if (!values[name]) return `${name} is missing`;
+	for (const { name } of fields)
+		if (!LOGIN_LINE.test(values[name] ?? '')) return `${name} must be printable text on one line.`;
+	const first = fields[0];
+	if (first && !SECRET.test(values[first.name] ?? ''))
+		return `${first.name}: use 8-4096 printable characters with no spaces.`;
+	return null;
+}
+
 /** `lane 1, 2`, or `not used`. */
 export function usedBy(lanes: number[]): string {
 	return lanes.length ? `lane ${lanes.join(', ')}` : 'not used';
 }
 
-/** The config fields with `key_ref` and `proxy_ref` offering the vault's ids of their kind. */
+/** The config fields with `key_ref` offering the vault's keys and account logins, and
+ * `proxy_ref` its proxies. */
 export function withVaultChoices(keys: ConfigKey[], vault: VaultKey[]): ConfigKey[] {
-	const ids = (kind: KeyKind) => vault.filter((k) => k.kind === kind).map((k) => k.id);
+	const ids = (...kinds: KeyKind[]) => vault.filter((k) => kinds.includes(k.kind)).map((k) => k.id);
 	return keys.map((key) => {
-		if (key.key === 'key_ref') return { ...key, choices: ids('key') };
+		if (key.key === 'key_ref') return { ...key, choices: ids('key', 'account') };
 		if (key.key === 'proxy_ref') return { ...key, choices: ids('proxy') };
 		return key;
 	});

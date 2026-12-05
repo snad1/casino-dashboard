@@ -54,6 +54,7 @@ class ServiceEntry:
     controls: Mapping[str, ControlAction]
     files: BotFiles
     bets: BetColumns = WOLFBET_BETS
+    account_fields: tuple[tuple[str, str], ...] = ()
 
 
 KNOWN: dict[str, ServiceEntry] = {
@@ -94,6 +95,11 @@ KNOWN: dict[str, ServiceEntry] = {
         STAKE_ACTIONS,
         BotFiles(".stake_autobot.db", ".stake_autobot-*.db", ".stake_autobot.json"),
         BetColumns("b.multiplier_target", "NULL", "NULL"),
+        (
+            ("access_token", "Access token (x-access-token)"),
+            ("lockdown_token", "Lockdown token (x-lockdown-token)"),
+            ("cookie", "Cookie header"),
+        ),
     ),
 }
 

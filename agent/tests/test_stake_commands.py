@@ -1,5 +1,6 @@
 """Stake's allowlist: the exact argv per command, only the verbs stakectl and stake.py have
-(no keys or live signals yet), and the config flow on Stake's own schema.
+(no live signals), a login reaching stake.py as three stdin lines only, and the config flow on
+Stake's own schema.
 
 The config schema fixture is `stake.py --config-schema` from CLI 1.25.0.
 """
@@ -37,6 +38,15 @@ PY, BOT, CTL, JCTL = (
     "/opt/bin/stakectl",
     ("/usr/bin/journalctl"),
 )
+
+
+LOGIN = {
+    "access_token": "stake-friend-token-fedcba9876543210",
+    "lockdown_token": "lockdown-friend-77",
+    "cookie": "session=friend-xyz; locale=de",
+}
+PROXY = "socks5://friend:pw-secret@10.0.0.9:1080"
+TG = "123456789:" + "A" * 35
 
 
 class StakeRunner(FakeRunner):
@@ -134,6 +144,43 @@ ARGV_CASES: list[tuple[str, dict[str, Any], list[str]]] = [
     ("stop_all", {}, [CTL, "stop-all"]),
     ("status_all", {}, [CTL, "status-all"]),
     ("version", {}, [CTL, "version"]),
+    ("key_list", {}, [PY, BOT, "--key-list", "--json"]),
+    (
+        "key_put",
+        {"key_id": "friend-login", "label": "Friend login", "secret": LOGIN, "owner_user_id": 4},
+        [
+            PY,
+            BOT,
+            "--key-put",
+            "friend-login",
+            "--key-label=Friend login",
+            "--key-kind=account",
+            "--key-owner",
+            "4",
+            "--json",
+        ],
+    ),
+    (
+        "key_put",
+        {"key_id": "px", "label": "px", "secret": PROXY, "kind": "proxy"},
+        [PY, BOT, "--key-put", "px", "--key-label=px", "--key-kind=proxy", "--json"],
+    ),
+    (
+        "key_rotate",
+        {"key_id": "friend-login", "secret": LOGIN},
+        [PY, BOT, "--key-rotate", "friend-login", "--key-kind=account", "--json"],
+    ),
+    (
+        "key_rotate",
+        {"key_id": "px", "secret": PROXY},
+        [PY, BOT, "--key-rotate", "px", "--key-kind=proxy", "--json"],
+    ),
+    (
+        "key_rotate",
+        {"key_id": "telegram", "secret": TG},
+        [PY, BOT, "--key-rotate", "telegram", "--key-kind=telegram", "--json"],
+    ),
+    ("key_delete", {"key_id": "px"}, [PY, BOT, "--key-delete", "px", "--json"]),
     *[(f"tg.{v}", {}, [CTL, "tg", v]) for v in ("start", "stop", "restart", "status")],
 ]
 
@@ -142,8 +189,8 @@ def test_every_command_has_an_argv_case() -> None:
     assert {name for name, _, _ in ARGV_CASES} == set(COMMANDS)
 
 
-def test_stake_has_goateds_commands_without_keys() -> None:
-    assert set(COMMANDS) == {n for n in GOATED_COMMANDS if not n.startswith("key_")}
+def test_stake_has_goateds_commands() -> None:
+    assert set(COMMANDS) == set(GOATED_COMMANDS)
     assert COMMANDS["benchmark"] is WOLFBET_COMMANDS["benchmark"], "read-only, never asks"
 
 
@@ -175,6 +222,14 @@ async def test_argv(name: str, args: dict[str, Any], argv: list[str]) -> None:
         ("backtest", {"simulate": 10, "replay_session": 1}),
         ("update", {"branch": "main"}),
         ("logs", {"service": "sshd"}),
+        ("key_put", {"key_id": "a", "label": "a", "secret": PROXY}),
+        ("key_put", {"key_id": "a", "label": "a", "secret": LOGIN, "kind": "proxy"}),
+        ("key_put", {"key_id": "a", "label": "a", "secret": {**LOGIN, "cookie": ""}}),
+        ("key_put", {"key_id": "a", "label": "a", "secret": {**LOGIN, "cookie": "a\nb"}}),
+        ("key_put", {"key_id": "a", "label": "a", "secret": {**LOGIN, "extra": "x"}}),
+        ("key_put", {"key_id": "a", "label": "a", "secret": {"access_token": "short"}}),
+        ("key_put", {"key_id": "a", "label": "a", "secret": PROXY, "kind": "key"}),
+        ("key_rotate", {"key_id": "../x", "secret": LOGIN}),
     ],
 )
 async def test_bad_args_run_nothing(name: str, args: dict[str, Any]) -> None:
@@ -184,15 +239,41 @@ async def test_bad_args_run_nothing(name: str, args: dict[str, Any]) -> None:
     assert runner.calls == []
 
 
-def test_no_key_or_live_signal_command_until_stake_has_one() -> None:
-    assert not {n for n in COMMANDS if n.startswith("key_")}
+def test_no_live_signal_command() -> None:
     assert {"pause", "resume", "reload"}.isdisjoint(COMMANDS)
 
 
-async def test_no_command_gets_stdin() -> None:
+@pytest.mark.parametrize("name", ["key_put", "key_rotate"])
+async def test_a_login_reaches_the_bot_as_three_stdin_lines_only(
+    name: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    runner = StakeRunner(RunResult(0, json.dumps({"v": 1, "key": {"id": "friend"}}), ""))
+    args: dict[str, Any] = {"key_id": "friend", "secret": LOGIN}
+    if name == "key_put":
+        args["label"] = "Friend"
+    service = _service(runner)
+    data = await service.run_command(name, args)
+    lines = f"{LOGIN['access_token']}\n{LOGIN['lockdown_token']}\n{LOGIN['cookie']}\n"
+    assert runner.stdins == [lines.encode()]
+    exposed = " ".join(runner.calls[0][0]) + json.dumps(data) + caplog.text
+    assert not any(value in exposed for value in LOGIN.values())
+    assert "secret" not in service.prepare(name, args).args
+
+
+async def test_a_proxy_reaches_the_bot_as_one_stdin_line() -> None:
+    runner = StakeRunner(RunResult(0, json.dumps({"v": 1, "key": {"id": "px"}}), ""))
+    await _service(runner).run_command(
+        "key_put", {"key_id": "px", "label": "px", "secret": PROXY, "kind": "proxy"}
+    )
+    assert runner.stdins == [f"{PROXY}\n".encode()]
+
+
+async def test_reads_get_no_stdin() -> None:
     runner = StakeRunner()
     await _service(runner).run_command("status", {})
-    assert runner.stdins == [None]
+    await _service(runner).run_command("key_list", {})
+    assert runner.stdins == [None, None]
 
 
 def test_long_running_commands_are_jobs_only() -> None:
@@ -307,8 +388,8 @@ def test_the_agent_drives_all_four_bots(tmp_path: Path) -> None:
     services = installed_services(env, JobManager(), None)
     assert [s.name for s in services] == ["wolfbet", "goated", "cryptogames", "stake"]
     handlers = {name for s in services for name in s.handlers()}
-    assert {"stake.status", "stake.lane_stop", "cryptogames.key_put"} <= handlers
-    assert {"stake.pause", "stake.key_put"}.isdisjoint(handlers)
+    assert {"stake.status", "stake.lane_stop", "stake.key_put", "cryptogames.key_put"} <= handlers
+    assert "stake.pause" not in handlers
 
 
 def test_a_missing_stakectl_turns_only_stake_off(

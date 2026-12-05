@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { ConfigKey } from './config';
-import { keyIdFor, labelError, secretError, usedBy, withVaultChoices, type VaultKey } from './keys';
+import {
+	accountError,
+	keyIdFor,
+	labelError,
+	secretError,
+	usedBy,
+	withVaultChoices,
+	type VaultKey
+} from './keys';
 
 const row = (id: string, kind: VaultKey['kind']): VaultKey => ({
 	id,
@@ -50,6 +58,36 @@ describe('key secrets', () => {
 	});
 });
 
+describe('account logins', () => {
+	const fields = [
+		{ name: 'access_token', label: 'Access token' },
+		{ name: 'lockdown_token', label: 'Lockdown token' },
+		{ name: 'cookie', label: 'Cookie header' }
+	];
+	const login = {
+		access_token: 'stake-SECRET-token-0123456789',
+		lockdown_token: 'lockdown-SECRET-77',
+		cookie: 'session=SECRET; locale=de'
+	};
+
+	it('takes all three fields, a cookie with spaces included', () => {
+		expect(accountError(fields, login)).toBeNull();
+	});
+
+	it('names the first missing field', () => {
+		expect(accountError(fields, { ...login, cookie: '' })).toBe('cookie is missing');
+		expect(accountError(fields, { cookie: login.cookie })).toBe('access_token is missing');
+	});
+
+	it('refuses a bad value without repeating it', () => {
+		const multiline = accountError(fields, { ...login, cookie: 'a\nSECRET' });
+		expect(multiline).toBe('cookie must be printable text on one line.');
+		const short = accountError(fields, { ...login, access_token: 'SECRET' });
+		expect(short).toBe('access_token: use 8-4096 printable characters with no spaces.');
+		for (const message of [multiline, short]) expect(message).not.toContain('SECRET');
+	});
+});
+
 describe('key users and pickers', () => {
 	it('says which lanes use a key', () => {
 		expect(usedBy([1, 2])).toBe('lane 1, 2');
@@ -62,9 +100,14 @@ describe('key users and pickers', () => {
 			{ key: 'proxy_ref', type: 'string', off_allowed: true },
 			{ key: 'max_wins', type: 'integer' }
 		] as ConfigKey[];
-		const vault = [row('default', 'key'), row('friend-a', 'key'), row('friend-proxy', 'proxy')];
+		const vault = [
+			row('default', 'key'),
+			row('friend-a', 'key'),
+			row('friend-login', 'account'),
+			row('friend-proxy', 'proxy')
+		];
 		const out = withVaultChoices(fields, vault);
-		expect(out[0]?.choices).toEqual(['default', 'friend-a']);
+		expect(out[0]?.choices).toEqual(['default', 'friend-a', 'friend-login']);
 		expect(out[1]?.choices).toEqual(['friend-proxy']);
 		expect(out[2]).toBe(fields[2]);
 	});

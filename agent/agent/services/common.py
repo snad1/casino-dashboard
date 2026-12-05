@@ -271,6 +271,8 @@ class BotService:
             paths = replace(self.paths, export_dir=directory)
             redact = tuple({str(directory), os.path.realpath(directory)})
         secret = getattr(args, spec.stdin_field) if spec.stdin_field else None
+        if isinstance(secret, Args):
+            secret = "\n".join(str(value) for value in secret.model_dump().values())
         return Prepared(
             name=name,
             args=args.model_dump(

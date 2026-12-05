@@ -859,9 +859,10 @@ export interface paths {
 		};
 		/**
 		 * Get Analytics
-		 * @description The report for sessions started in the window (a bare `until` date counts whole), from
-		 *     history, or from the bot for the current epoch while history is behind (never for an
-		 *     archived `epoch` or one `key`: the bot cannot split by key). A lane-only user gets one of
+		 * @description The report for the bets placed in the window (a bare `until` date counts whole), from
+		 *     history, or with no window from the bot for the current epoch while history is behind
+		 *     (never for an archived `epoch` or one `key`: the bot cannot split by key, nor cut a
+		 *     session at a window's edge). A lane-only user gets one of
 		 *     their lanes, never a report over others; a key-only user gets their keys' sessions.
 		 */
 		get: operations['get_analytics__service__analytics_get'];
@@ -882,7 +883,8 @@ export interface paths {
 		};
 		/**
 		 * Export Analytics
-		 * @description The window's sessions, the ones the report counts, oldest first, as a download.
+		 * @description The sessions that bet in the window, the ones the report counts, oldest first, as a
+		 *     download, each with its whole-session figures.
 		 */
 		get: operations['export_analytics__service__analytics_export_get'];
 		put?: never;
@@ -1990,6 +1992,13 @@ export interface components {
 			/** Detail */
 			detail: string;
 		};
+		/** AccountFieldOut */
+		AccountFieldOut: {
+			/** Label */
+			label: string;
+			/** Name */
+			name: string;
+		};
 		/** ActionOut */
 		ActionOut: {
 			/** Confirm */
@@ -2662,20 +2671,24 @@ export interface components {
 		JsonValue: unknown;
 		/**
 		 * KeyIn
-		 * @description A new vault entry: a casino `key`, a `proxy` URL that carries a password, or the
-		 *     Telegram bot token.
+		 * @description A new vault entry: a casino `key`, an `account` login, a `proxy` URL that carries a
+		 *     password, or the Telegram bot token.
 		 */
 		KeyIn: {
+			/** Account */
+			account?: {
+				[key: string]: string;
+			} | null;
 			/**
 			 * Kind
 			 * @default key
 			 * @enum {string}
 			 */
-			kind: 'key' | 'proxy' | 'telegram';
+			kind: 'key' | 'account' | 'proxy' | 'telegram';
 			/** Label */
 			label: string;
 			/** Secret */
-			secret: string;
+			secret?: string | null;
 		};
 		/** KeyOut */
 		KeyOut: {
@@ -2687,7 +2700,7 @@ export interface components {
 			 * Kind
 			 * @enum {string}
 			 */
-			kind: 'key' | 'proxy' | 'telegram';
+			kind: 'key' | 'account' | 'proxy' | 'telegram';
 			/** Label */
 			label: string;
 			/** Last4 */
@@ -2997,11 +3010,15 @@ export interface components {
 		};
 		/**
 		 * RotateIn
-		 * @description A key's new secret: write-only, never stored by the dashboard.
+		 * @description A key's new secret, or a login's fields: write-only, never stored by the dashboard.
 		 */
 		RotateIn: {
+			/** Account */
+			account?: {
+				[key: string]: string;
+			} | null;
 			/** Secret */
-			secret: string;
+			secret?: string | null;
 		};
 		/** RuleAction */
 		RuleAction: {
@@ -3085,6 +3102,8 @@ export interface components {
 		};
 		/** ServiceOut */
 		ServiceOut: {
+			/** Account Fields */
+			account_fields: components['schemas']['AccountFieldOut'][];
 			/** Ctl */
 			ctl: string;
 			/** Installed */

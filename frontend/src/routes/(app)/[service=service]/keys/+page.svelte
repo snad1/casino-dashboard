@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import { ApiError, unwrap } from '#lib/api/client';
 	import {
+		accountError,
 		keyIdFor,
 		labelError,
 		secretError,
@@ -13,6 +14,7 @@
 		type VaultKey
 	} from '#lib/keys';
 	import { control } from '#lib/control.svelte';
+	import { services } from '#lib/services.svelte';
 	import { api, session } from '#lib/session.svelte';
 	import Button from '#ui/Button';
 	import ConfirmDialog from '#ui/ConfirmDialog';
@@ -25,8 +27,11 @@
 
 	const service = $derived(page.params.service ?? '');
 	const isOwner = $derived(session.me?.roles.some((r) => r.role === 'owner') ?? false);
+	const loginFields = $derived(services.info(service)?.account_fields ?? []);
 	const KINDS = $derived<{ value: KeyKind; label: string }[]>([
-		{ value: 'key', label: 'Casino key' },
+		loginFields.length
+			? { value: 'account', label: 'Account login' }
+			: { value: 'key', label: 'Casino key' },
 		{ value: 'proxy', label: 'Proxy with a password' },
 		...(isOwner ? [{ value: 'telegram' as const, label: 'Telegram bot token' }] : [])
 	]);
@@ -37,8 +42,10 @@
 	let label = $state('');
 	let kind = $state<KeyKind>('key');
 	let secret = $state('');
+	let login = $state<Record<string, string>>({});
 	let rotating = $state<string | null>(null);
 	let newSecret = $state('');
+	let newLogin = $state<Record<string, string>>({});
 	let removing = $state<VaultKey | null>(null);
 	let confirmOpen = $state(false);
 	let stepUpOpen = $state(false);
@@ -49,16 +56,31 @@
 	let retry: Write | null = null;
 
 	$effect(() => {
+		if (!KINDS.some((k) => k.value === kind)) kind = KINDS[0]?.value ?? 'key';
+	});
+
+	$effect(() => {
 		if (kind === 'telegram') label = TG_LABEL;
 	});
 
+	const touched = (values: Record<string, string>) => Object.values(values).some((v) => v !== '');
+	const isLogin = $derived(kind === 'account');
 	const nameError = $derived(label === '' ? null : labelError(label));
-	const keyError = $derived(secret === '' ? null : secretError(kind, secret));
+	const keyError = $derived.by(() => {
+		if (isLogin) return touched(login) ? accountError(loginFields, login) : null;
+		return secret === '' ? null : secretError(kind, secret);
+	});
+	const keyFilled = $derived(isLogin ? touched(login) : secret !== '');
 	const canAdd = $derived(
-		label !== '' && secret !== '' && nameError === null && keyError === null && !busy
+		label !== '' && keyFilled && nameError === null && keyError === null && !busy
 	);
 	const rotateKind = $derived(keys?.find((k) => k.id === rotating)?.kind ?? 'key');
-	const rotateError = $derived(newSecret === '' ? null : secretError(rotateKind, newSecret));
+	const rotateIsLogin = $derived(rotateKind === 'account');
+	const rotateError = $derived.by(() => {
+		if (rotateIsLogin) return touched(newLogin) ? accountError(loginFields, newLogin) : null;
+		return newSecret === '' ? null : secretError(rotateKind, newSecret);
+	});
+	const rotateFilled = $derived(rotateIsLogin ? touched(newLogin) : newSecret !== '');
 	const date = (iso: string | null) => (iso ? iso.slice(0, 10) : '-');
 
 	function message(e: unknown): string {
@@ -108,21 +130,22 @@
 	function add(event: SubmitEvent) {
 		event.preventDefault();
 		if (!canAdd) return;
-		const body = { label, kind, secret };
+		const body = isLogin ? { label, kind, account: { ...login } } : { label, kind, secret };
 		void perform(async () => {
 			const out = await unwrap(
 				api.POST('/{service}/keys', { params: { path: { service } }, body })
 			);
 			label = '';
 			secret = '';
+			login = {};
 			return `${out.key.label} saved as ${out.key.id}.`;
 		}, kind === 'telegram');
 	}
 
 	function rotate(event: SubmitEvent, key: VaultKey) {
 		event.preventDefault();
-		if (newSecret === '' || rotateError) return;
-		const body = { secret: newSecret };
+		if (!rotateFilled || rotateError) return;
+		const body = key.kind === 'account' ? { account: { ...newLogin } } : { secret: newSecret };
 		void perform(async () => {
 			const out = await unwrap(
 				api.POST('/{service}/keys/{key_id}/rotate', {
@@ -131,6 +154,7 @@
 				})
 			);
 			newSecret = '';
+			newLogin = {};
 			rotating = null;
 			return out.note ?? `${out.key.label} replaced.`;
 		}, key.kind === 'telegram');
@@ -194,17 +218,32 @@
 						{/each}
 					</select>
 				</label>
-				<div class="sm:col-span-2">
-					<Field
-						label={kind === 'proxy' ? 'Proxy URL' : kind === 'telegram' ? 'Bot token' : 'Key'}
-						type="password"
-						bind:value={secret}
-						autocomplete="off"
-						spellcheck="false"
-						error={keyError}
-						hint={kind === 'proxy' ? 'socks5://user:password@host:port' : undefined}
-					/>
-				</div>
+				{#if isLogin}
+					{#each loginFields as field, i (field.name)}
+						<div class="sm:col-span-2">
+							<Field
+								label={field.label}
+								type="password"
+								bind:value={() => login[field.name] ?? '', (v) => (login[field.name] = v)}
+								autocomplete="off"
+								spellcheck="false"
+								error={i === loginFields.length - 1 ? keyError : null}
+							/>
+						</div>
+					{/each}
+				{:else}
+					<div class="sm:col-span-2">
+						<Field
+							label={kind === 'proxy' ? 'Proxy URL' : kind === 'telegram' ? 'Bot token' : 'Key'}
+							type="password"
+							bind:value={secret}
+							autocomplete="off"
+							spellcheck="false"
+							error={keyError}
+							hint={kind === 'proxy' ? 'socks5://user:password@host:port' : undefined}
+						/>
+					</div>
+				{/if}
 				<div>
 					<Button type="submit" variant="primary" disabled={!canAdd}>Add key</Button>
 				</div>
@@ -258,6 +297,7 @@
 													onclick={() => {
 														rotating = rotating === key.id ? null : key.id;
 														newSecret = '';
+														newLogin = {};
 													}}>Rotate</Button
 												>
 												<Button
@@ -279,20 +319,38 @@
 												aria-label="Rotate {key.label}"
 												onsubmit={(e) => rotate(e, key)}
 											>
-												<div class="min-w-64 flex-1">
-													<Field
-														label={key.kind === 'proxy' ? 'New proxy URL' : 'New key'}
-														type="password"
-														bind:value={newSecret}
-														autocomplete="off"
-														spellcheck="false"
-														error={rotateError}
-													/>
-												</div>
+												{#if key.kind === 'account'}
+													{#each loginFields as field, i (field.name)}
+														<div class="min-w-64 flex-1">
+															<Field
+																label="New {field.label.toLowerCase()}"
+																type="password"
+																bind:value={
+																	() => newLogin[field.name] ?? '',
+																	(v) => (newLogin[field.name] = v)
+																}
+																autocomplete="off"
+																spellcheck="false"
+																error={i === loginFields.length - 1 ? rotateError : null}
+															/>
+														</div>
+													{/each}
+												{:else}
+													<div class="min-w-64 flex-1">
+														<Field
+															label={key.kind === 'proxy' ? 'New proxy URL' : 'New key'}
+															type="password"
+															bind:value={newSecret}
+															autocomplete="off"
+															spellcheck="false"
+															error={rotateError}
+														/>
+													</div>
+												{/if}
 												<Button
 													type="submit"
 													variant="primary"
-													disabled={newSecret === '' || rotateError !== null || busy}
+													disabled={!rotateFilled || rotateError !== null || busy}
 													>Save new key</Button
 												>
 											</form>

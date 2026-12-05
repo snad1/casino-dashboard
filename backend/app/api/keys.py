@@ -7,7 +7,9 @@ its stdin; no answer, log or audit row carries it (the audit middleware redacts 
 `secret` field). A key's id is its label as a slug, so a retried add finds the key it made
 instead of storing a second copy. The bot decides which lanes use a key and refuses to
 delete one in use. The Telegram bot token is one entry of kind `telegram`, always stored as
-`telegram`, that only the owner may add, rotate or delete.
+`telegram`, that only the owner may add, rotate or delete. A service whose login is several
+secrets (Stake: access token, lockdown token, cookie) stores it as one `account` entry, sent to
+the bot as the registry's fields in order.
 """
 
 import re
@@ -16,7 +18,7 @@ from typing import Annotated, Any, Literal
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response, status
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -37,10 +39,14 @@ BAD_LABEL = "Use at least one letter or digit in the key's name."
 INVALID_KEY = "The key must be 8-4096 printable characters with no spaces."
 TG_KEY_ID = "telegram"
 TG_OWNER_ONLY = "Only the owner can change the Telegram bot token."
+NO_ACCOUNTS = "This service has no account logins."
+ONE_KEY = "Send either the key or the account login."
+UNKNOWN_FIELD = "The login has a field this service doesn't use."
 BAD_TG_TOKEN = "That doesn't look like a Telegram bot token."  # noqa: S105  # a message, not a secret
 _TG_TOKEN = re.compile(r"\d{5,12}:[A-Za-z0-9_-]{30,64}")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _SECRET = re.compile(r"[\x21-\x7e]{8,4096}")
+_LOGIN_LINE = re.compile(r"[\x20-\x7e]{0,8192}")
 _REFUSALS = {
     "key_exists": status.HTTP_409_CONFLICT,
     "key_in_use": status.HTTP_409_CONFLICT,
@@ -89,7 +95,7 @@ KeyId = Annotated[str, Path(pattern=KEY_ID_PATTERN)]
 class KeyOut(BaseModel):
     id: str
     label: str
-    kind: Literal["key", "proxy", "telegram"]
+    kind: Literal["key", "account", "proxy", "telegram"]
     last4: str
     owner_user_id: int | None
     created_at: str
@@ -107,26 +113,42 @@ class KeyWriteOut(BaseModel):
 
 
 class RotateIn(BaseModel):
-    """A key's new secret: write-only, never stored by the dashboard."""
+    """A key's new secret, or a login's fields: write-only, never stored by the dashboard."""
 
     model_config = ConfigDict(extra="forbid")
 
-    secret: str = Field(max_length=4096, json_schema_extra={"writeOnly": True})
+    secret: str | None = Field(default=None, max_length=4096, json_schema_extra={"writeOnly": True})
+    account: dict[str, str] | None = Field(
+        default=None, max_length=8, json_schema_extra={"writeOnly": True}
+    )
 
     @field_validator("secret")
     @classmethod
-    def _secret(cls, value: str) -> str:
-        if not _SECRET.fullmatch(value):
+    def _secret(cls, value: str | None) -> str | None:
+        if value is not None and not _SECRET.fullmatch(value):
             raise ValueError(INVALID_KEY)
         return value
 
+    @field_validator("account")
+    @classmethod
+    def _account(cls, value: dict[str, str] | None) -> dict[str, str] | None:
+        if value is not None and not all(_LOGIN_LINE.fullmatch(v) for v in value.values()):
+            raise ValueError("each login field must be printable text on one line")
+        return value
+
+    @model_validator(mode="after")
+    def _one_secret(self) -> "RotateIn":
+        if (self.secret is None) == (self.account is None):
+            raise ValueError(ONE_KEY)
+        return self
+
 
 class KeyIn(RotateIn):
-    """A new vault entry: a casino `key`, a `proxy` URL that carries a password, or the
-    Telegram bot token."""
+    """A new vault entry: a casino `key`, an `account` login, a `proxy` URL that carries a
+    password, or the Telegram bot token."""
 
     label: str = Field(min_length=1, max_length=64)
-    kind: Literal["key", "proxy", "telegram"] = "key"
+    kind: Literal["key", "account", "proxy", "telegram"] = "key"
 
     @field_validator("label")
     @classmethod
@@ -135,6 +157,12 @@ class KeyIn(RotateIn):
             raise ValueError("must be printable, without leading or trailing spaces")
         return value
 
+    @model_validator(mode="after")
+    def _account_kind(self) -> "KeyIn":
+        if (self.kind == "account") != (self.account is not None):
+            raise ValueError("an account login goes with kind account only")
+        return self
+
 
 def key_id_for(label: str) -> str:
     """`Friend A` -> `friend-a`: the vault id a label is stored under."""
@@ -142,6 +170,25 @@ def key_id_for(label: str) -> str:
     if not re.fullmatch(KEY_ID_PATTERN, slug):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, BAD_LABEL)
     return slug
+
+
+def _secret_for(service: str, body: RotateIn) -> str | dict[str, str]:
+    """The single secret, or the login as the service's fields in order; a missing one is
+    named, never a value."""
+    if body.secret is not None:
+        return body.secret
+    account = body.account or {}
+    fields = [name for name, _ in registry.KNOWN[service].account_fields]
+    if not fields:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, NO_ACCOUNTS)
+    if set(account) - set(fields):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, UNKNOWN_FIELD)
+    for name in fields:
+        if not account.get(name):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"{name} is missing")
+    if not _SECRET.fullmatch(account[fields[0]]):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"{fields[0]}: {INVALID_KEY}")
+    return {name: account[name] for name in fields}
 
 
 def _known(service: str) -> None:
@@ -213,12 +260,13 @@ async def add_key(
     _known(service)
     key_id = TG_KEY_ID if body.kind == "telegram" else key_id_for(body.label)
     access.check_telegram(key_id)
-    if body.kind == "telegram" and not _TG_TOKEN.fullmatch(body.secret):
+    secret = _secret_for(service, body)
+    if body.kind == "telegram" and not _TG_TOKEN.fullmatch(str(secret)):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, BAD_TG_TOKEN)
     args = {
         "key_id": key_id,
         "label": body.label,
-        "secret": body.secret,
+        "secret": secret,
         "owner_user_id": access.user.id,
         "kind": body.kind,
     }
@@ -237,8 +285,9 @@ async def rotate_key(
     """Replace a key's secret; lanes using it pick the new one up when they restart."""
     _known(service)
     access.check_telegram(key_id)
+    secret = _secret_for(service, body)
     await _check_owner(request, service, access, key_id)
-    args = {"key_id": key_id, "secret": body.secret}
+    args = {"key_id": key_id, "secret": secret}
     return _written(await _call(request, service, "key_rotate", args))
 
 
