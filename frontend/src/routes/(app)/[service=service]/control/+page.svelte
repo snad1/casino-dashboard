@@ -15,6 +15,7 @@
 	import { liveFor } from '#lib/live/index';
 	import { can } from '#lib/permissions';
 	import { problems } from '#lib/problems';
+	import { services } from '#lib/services.svelte';
 	import { api, session } from '#lib/session.svelte';
 	import Button from '#ui/Button';
 	import Notice from '#ui/Notice';
@@ -26,7 +27,9 @@
 			.map(Number)
 			.sort((a, b) => a - b)
 	);
-	const issues = $derived(problems(live.lanes, live.system?.agent));
+	const issues = $derived(
+		problems(live.lanes, live.system?.agent, services.info(service)?.label ?? service)
+	);
 	let days = $state(7);
 	let report: { title: string; text: string } | null = $state(null);
 	let checking = $state(false);

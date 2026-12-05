@@ -649,6 +649,47 @@ class TestStake:
         lane = tick.snapshot_diff[2]
         assert (lane["total_bets"], lane["losses"], lane["balance"]) == (1, 1, 12.0)
 
+    def test_a_block_reason_reaches_the_lane_and_clears(self) -> None:
+        aggregator = Aggregator("stake", clock=Clock())
+        aggregator.apply(stake_bet(seq=1))
+        aggregator.tick()
+        aggregator.apply(
+            StakeStateEvent.model_validate(_stake("state", {"block_reason": "kasada"}))
+        )
+        assert aggregator.tick().snapshot_diff[2]["block_reason"] == "kasada"
+        aggregator.apply(StakeStateEvent.model_validate(_stake("state", {"block_reason": None})))
+        assert aggregator.tick().snapshot_diff[2]["block_reason"] is None
+
+    @pytest.mark.parametrize("value", ["teapot", 3, ["kasada"], {"a": 1}])
+    def test_an_unknown_block_reason_is_ignored(self, value: Any) -> None:
+        aggregator = Aggregator("stake", clock=Clock())
+        aggregator.apply(StakeStateEvent.model_validate(_stake("state", {"block_reason": value})))
+        assert aggregator.lanes[2].block_reason is None
+
+    def test_a_state_without_the_key_keeps_the_reason(self) -> None:
+        aggregator = Aggregator("stake", clock=Clock())
+        aggregator.apply(StakeStateEvent.model_validate(_stake("state", {"block_reason": "login"})))
+        aggregator.apply(StakeStateEvent.model_validate(_stake("state", {"currency": "usdt"})))
+        assert aggregator.lanes[2].block_reason == "login"
+
+    def test_a_refused_login_read_from_status_marks_the_down_lane(self) -> None:
+        aggregator = Aggregator("stake", clock=Clock())
+        state = {"pid": None, "session_id": None, "running": False, "block_reason": "login"}
+        aggregator.seed(3, None, state, running=False)
+        aggregator.tick()
+        lane = aggregator.snapshot()[0][3]
+        assert (lane["status"], lane["block_reason"]) == ("down", "login")
+
+    def test_other_bots_never_have_a_block_reason(self) -> None:
+        aggregator = Aggregator("wolfbet", clock=Clock())
+        aggregator.apply(
+            StateEvent.model_validate(
+                {**_envelope("state", 1, 0, 1_000_000), "payload": {"currency": "doge"}}
+            )
+        )
+        aggregator.tick()
+        assert aggregator.snapshot()[0][1]["block_reason"] is None
+
     def test_a_stake_stop_is_read(self) -> None:
         aggregator = Aggregator("stake", clock=Clock())
         aggregator.apply(stake_bet(seq=1))

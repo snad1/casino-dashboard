@@ -55,6 +55,8 @@ FLOAT_TOLERANCE = 1e-9
 STOP_REASON_MAX = 120
 LANE_NAME_MAX = 32
 MAX_RELOAD_KEYS = 64
+# Who stops a lane from betting, as the bot's state names it.
+BLOCK_REASONS = frozenset({"cloudflare", "kasada", "worker_key", "flaresolverr", "login"})
 
 log = structlog.get_logger("app.live.aggregator")
 
@@ -128,6 +130,7 @@ class Lane:
     current_bet: float | None = None
     lane_split: str | None = None
     faucet: bool | None = None
+    block_reason: str | None = None
     name: str | None = None
     run_profit: float | None = None
     stop_reason: str | None = None
@@ -364,6 +367,11 @@ class Aggregator:
             lane.lane_split = state["lane_split"]
         if isinstance(state.get("faucet"), bool):
             lane.faucet = state["faucet"]
+        if "block_reason" in state:
+            reason = state["block_reason"]
+            lane.block_reason = (
+                reason if isinstance(reason, str) and reason in BLOCK_REASONS else None
+            )
         if "lane_name" in state:
             name = state["lane_name"]
             if name is None or (isinstance(name, str) and 0 < len(name) <= LANE_NAME_MAX):
@@ -449,6 +457,7 @@ class Aggregator:
             "current_bet": lane.current_bet,
             "lane_split": lane.lane_split,
             "faucet": lane.faucet,
+            "block_reason": lane.block_reason,
             "name": lane.name,
             "run_profit": lane.run_profit,
             "stop_reason": lane.stop_reason,
