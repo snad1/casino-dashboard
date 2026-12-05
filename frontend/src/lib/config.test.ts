@@ -10,12 +10,14 @@ import {
 	fieldGroups,
 	fieldKind,
 	fieldTitle,
+	inherited,
 	initialEdits,
 	laneScopes,
 	needsRestart,
 	restartPlan,
 	parsePasted,
 	pendingText,
+	presetScope,
 	reloadMarks,
 	type ConfigKey,
 	type ConfigOut,
@@ -53,7 +55,9 @@ const CONFIG: ConfigOut = {
 	},
 	lanes: { '2': { multiplier: 3 } },
 	pending: {},
-	rollout: {}
+	rollout: {},
+	presets: null,
+	lane_presets: {}
 };
 
 describe('fields from the schema', () => {
@@ -120,7 +124,7 @@ describe('preview and reload', () => {
 	const row = (apply: 'live' | 'restart') => ({ key: 'k', old: 1, new: 2, apply, removed: false });
 
 	it('flags a restart when any row needs one', () => {
-		const preview: Preview = { base: [row('live')], lanes: {}, warnings: [] };
+		const preview: Preview = { base: [row('live')], lanes: {}, presets: {}, warnings: [] };
 		expect(needsRestart(preview)).toBe(false);
 		expect(needsRestart({ ...preview, lanes: { '2': [row('restart')] } })).toBe(true);
 	});
@@ -133,13 +137,22 @@ describe('preview and reload', () => {
 	});
 
 	it('restarts only the lanes a change affects, never the whole service', () => {
-		const config = { lane_ids: [1, 5, 6, 7], lanes: { '6': { balance_goal: 9 } } };
+		const config = {
+			lane_ids: [1, 5, 6, 7],
+			lanes: { '6': { balance_goal: 9 } },
+			presets: null,
+			lane_presets: {}
+		};
 		const lanes = { '7': [row('restart')], '5': [row('live')] };
-		expect(restartPlan({ base: [row('live')], lanes, warnings: [] }, config)).toEqual([7]);
+		expect(restartPlan({ base: [row('live')], lanes, presets: {}, warnings: [] }, config)).toEqual([
+			7
+		]);
 		const base = [{ ...row('restart'), key: 'balance_goal' }];
-		expect(restartPlan({ base, lanes: {}, warnings: [] }, config)).toEqual([1, 5, 7]);
-		expect(restartPlan({ base, lanes, warnings: [] }, config)).toEqual([1, 5, 7]);
-		expect(restartPlan({ base: [row('live')], lanes: {}, warnings: [] }, config)).toEqual([]);
+		expect(restartPlan({ base, lanes: {}, presets: {}, warnings: [] }, config)).toEqual([1, 5, 7]);
+		expect(restartPlan({ base, lanes, presets: {}, warnings: [] }, config)).toEqual([1, 5, 7]);
+		expect(
+			restartPlan({ base: [row('live')], lanes: {}, presets: {}, warnings: [] }, config)
+		).toEqual([]);
 	});
 
 	it('builds lane tabs from the real lane ids', () => {
@@ -286,5 +299,65 @@ describe('parsePasted', () => {
 			{ key: 'bet_value', reason: 'worked out from multiplier and rule' },
 			{ key: 'strategy', reason: 'set by strategy_key' }
 		]);
+	});
+});
+
+describe('presets', () => {
+	const PRESETS: ConfigOut = {
+		...CONFIG,
+		presets: { gale: { multiplier: 4, max_loss: 0.5 } },
+		lane_presets: { '1': 'gale', '3': 'gale' }
+	};
+	const scope = presetScope('gale');
+
+	it('reads a lane on a preset from the preset, then Base for what the preset leaves out', () => {
+		expect(current(PRESETS, '3', 'multiplier')).toBe('4');
+		expect(inherited(PRESETS, '3', 'recurring')).toBe('false');
+		expect(current(PRESETS, '2', 'multiplier')).toBe('3');
+		expect(initialEdits(PRESETS, '3')['multiplier']).toEqual({ value: '4', useBase: true });
+	});
+
+	it('edits a preset field and drops one the preset no longer sets', () => {
+		const edits = { [scope]: initialEdits(PRESETS, scope) };
+		const own = edits[scope] ?? {};
+		own['multiplier'] = { value: '5', useBase: false };
+		own['max_loss'] = { value: '', useBase: true };
+		expect(changesFrom(PRESETS, edits)).toEqual([
+			{ key: 'max_loss', value: 'default', preset: 'gale' },
+			{ key: 'multiplier', value: '5', preset: 'gale' }
+		]);
+	});
+
+	it('sets a field in a new preset even when it equals Base', () => {
+		const fresh = presetScope('fresh');
+		const edits = { [fresh]: initialEdits(PRESETS, fresh) };
+		const own = edits[fresh] ?? {};
+		own['multiplier'] = { value: '2.01', useBase: false };
+		expect(changesFrom(PRESETS, edits)).toEqual([
+			{ key: 'multiplier', value: '2.01', preset: 'fresh' }
+		]);
+	});
+
+	it('moves lanes between Base and presets, lane 1 included, and deletes a preset', () => {
+		const plan = { sources: { '1': '', '2': 'gale', '3': 'gale' }, deleted: ['gale'] };
+		const edits = { [scope]: initialEdits(PRESETS, scope) };
+		const own = edits[scope] ?? {};
+		own['multiplier'] = { value: '9', useBase: false };
+		expect(changesFrom(PRESETS, edits, plan)).toEqual([
+			{ key: 'preset', value: 'default', lane: 1 },
+			{ key: 'preset', value: 'gale', lane: 2 },
+			{ key: 'preset', value: 'delete', preset: 'gale' }
+		]);
+	});
+
+	it('restarts a lane for a base key only when neither its preset nor itself sets it', () => {
+		const row = { key: 'multiplier', old: 1, new: 2, apply: 'restart' as const, removed: false };
+		const preview: Preview = { base: [row], lanes: {}, presets: {}, warnings: [] };
+		expect(restartPlan(preview, PRESETS)).toEqual([]);
+		const free: Preview = { ...preview, base: [{ ...row, key: 'recurring' }] };
+		expect(restartPlan(free, PRESETS)).toEqual([1, 2, 3]);
+		expect(costLabel('restart', scope)).toBe(
+			'Restarts each lane on this preset at its session end'
+		);
 	});
 });

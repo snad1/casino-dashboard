@@ -8,18 +8,21 @@
 		badgeClass,
 		BASE,
 		changesFrom,
-		display,
 		fieldKind,
 		hasLiveChange,
 		initialEdits,
 		fieldGroups,
 		fieldTitle,
+		inherited,
 		LANE_SPLIT,
 		laneScopes,
 		costLabel,
 		needsRestart,
 		restartPlan,
 		parsePasted,
+		PRESET_NAME,
+		presetOf,
+		presetScope,
 		RELOAD_WAIT_MS,
 		reloadMarks,
 		type ConfigChange,
@@ -27,6 +30,7 @@
 		type ConfigOut,
 		type Edits,
 		type Pasted,
+		type PresetPlan,
 		type Preview,
 		type Scope
 	} from '#lib/config';
@@ -67,14 +71,42 @@
 	let pasteText = $state('');
 	let pasted = $state<{ filled: number; skipped: Pasted['skipped'] } | null>(null);
 	let vault = $state<VaultKey[] | null>(null);
+	let plan = $state<PresetPlan>({ sources: {}, deleted: [] });
+	let newPreset = $state('');
 
-	const scopes = $derived(config ? [BASE, ...tabsOf(config)] : [BASE]);
+	const presetNames = $derived(
+		Object.keys(edits)
+			.map(presetOf)
+			.filter((name): name is string => name !== null && !plan.deleted.includes(name))
+			.sort()
+	);
+	const newPresetError = $derived(
+		!newPreset
+			? null
+			: !PRESET_NAME.test(newPreset)
+				? 'Use a-z, 0-9, _ or -, up to 32, starting with a letter or digit.'
+				: presetNames.includes(newPreset)
+					? 'A preset with this name already exists.'
+					: null
+	);
+	const scopes = $derived(
+		config ? [BASE, ...tabsOf(config), ...presetNames.map(presetScope)] : [BASE]
+	);
+	const scopePreset = $derived(presetOf(scope));
+	/** The lanes that run from the preset on screen, as the form has them now. */
+	const presetUsers = $derived(
+		scopePreset === null
+			? []
+			: Object.entries(plan.sources)
+					.filter(([, source]) => source === scopePreset)
+					.map(([lane]) => Number(lane))
+	);
 	const keys = $derived.by(() => {
 		if (!config) return [];
 		const fields = config.keys.filter((k) => scope === BASE || k.lane_overridable);
 		return vault ? withVaultChoices(fields, vault) : fields;
 	});
-	const changes: ConfigChange[] = $derived(config ? changesFrom(config, edits) : []);
+	const changes: ConfigChange[] = $derived(config ? changesFrom(config, edits, plan) : []);
 	const changesKey = $derived(JSON.stringify(changes));
 	const brokenRules = $derived(
 		config
@@ -98,13 +130,19 @@
 	async function load() {
 		try {
 			const loaded = await unwrap(api.GET('/{service}/config', { params: { path: { service } } }));
-			edits = Object.fromEntries(
-				[BASE, ...tabsOf(loaded)].map((s) => [s, initialEdits(loaded, s)])
-			);
+			const all = [BASE, ...tabsOf(loaded), ...Object.keys(loaded.presets ?? {}).map(presetScope)];
+			edits = Object.fromEntries(all.map((s) => [s, initialEdits(loaded, s)]));
+			plan = {
+				sources: Object.fromEntries(
+					loaded.lane_ids.map((id) => [String(id), loaded.lane_presets?.[String(id)] ?? ''])
+				),
+				deleted: []
+			};
 			config = loaded;
 			loadError = null;
 			const tab = page.url.searchParams.get('tab');
-			if (tab && [BASE, ...tabsOf(loaded)].includes(tab)) scope = tab;
+			if (!all.includes(scope)) scope = BASE;
+			if (tab && all.includes(tab)) scope = tab;
 		} catch (e) {
 			loadError = e instanceof ApiError ? e.detail : String(e);
 		}
@@ -203,6 +241,38 @@
 		pasted = { filled, skipped: out.skipped };
 	}
 
+	function addPreset() {
+		if (!config || newPresetError || !newPreset) return;
+		const created = presetScope(newPreset);
+		plan.deleted = plan.deleted.filter((name) => name !== newPreset);
+		edits[created] = initialEdits(config, created);
+		scope = created;
+		newPreset = '';
+	}
+
+	/** A saved preset is deleted on Save; one made on this page only leaves the form. */
+	function deletePreset(name: string) {
+		if (name in (config?.presets ?? {})) plan.deleted = [...plan.deleted, name];
+		else {
+			const dropped = presetScope(name);
+			edits = Object.fromEntries(Object.entries(edits).filter(([s]) => s !== dropped));
+		}
+		scope = BASE;
+	}
+
+	/** What a field falls back to on this tab, following the preset the lane picks now. */
+	function fallback(key: string): string {
+		if (!config) return '';
+		const source = plan.sources[scope];
+		const lanePresets = source === undefined ? config.lane_presets : { [scope]: source };
+		return inherited({ ...config, lane_presets: lanePresets }, scope, key);
+	}
+
+	function useLabel(): string {
+		if (scopePreset !== null) return 'Not set in preset';
+		return plan.sources[scope] ? 'Use preset' : 'Use base';
+	}
+
 	onDestroy(() => {
 		if (waitTimer) clearTimeout(waitTimer);
 	});
@@ -216,7 +286,12 @@
 		return parts.join(', ');
 	}
 
-	const scopeLabel = (s: Scope) => (s === BASE ? 'Base' : laneLabel(Number(s), live.lanes));
+	const scopeLabel = (s: Scope) =>
+		s === BASE
+			? 'Base'
+			: presetOf(s) !== null
+				? `Preset ${presetOf(s)}`
+				: laneLabel(Number(s), live.lanes);
 	const input =
 		'min-h-11 w-full rounded-md border border-line-strong bg-surface px-3 text-base text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-60';
 </script>
@@ -280,6 +355,61 @@
 				</Notice>
 			{/if}
 
+			{#if config.presets !== null && config.presets !== undefined}
+				<section
+					class="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4"
+					aria-labelledby="presets-title"
+				>
+					<h2 id="presets-title" class="font-semibold">Presets</h2>
+					<p class="text-xs text-muted">
+						A lane runs from Base or from one preset, then its own values on top. Changing a preset
+						changes every lane on it.{#if !isOwner}
+							<span class="block">{OWNER_ONLY}</span>{/if}
+					</p>
+					<div class="flex flex-wrap items-start gap-2">
+						<div class="flex flex-col gap-1">
+							<label for="new-preset" class="sr-only">New preset name</label>
+							<input
+								id="new-preset"
+								type="text"
+								autocomplete="off"
+								placeholder="new preset name"
+								class="{input} w-56"
+								disabled={!isOwner}
+								aria-invalid={newPresetError !== null}
+								aria-describedby="new-preset-error"
+								bind:value={newPreset}
+							/>
+							<span id="new-preset-error" class="text-xs text-loss">{newPresetError ?? ''}</span>
+						</div>
+						<Button disabled={!isOwner || !newPreset || newPresetError !== null} onclick={addPreset}
+							>New preset</Button
+						>
+					</div>
+					<ul class="grid gap-2 sm:grid-cols-2">
+						{#each config.lane_ids as id (id)}
+							{@const lane = String(id)}
+							<li class="grid grid-cols-[8rem_1fr] items-center gap-2">
+								<label for="source-{lane}" class="text-sm font-medium"
+									>{laneLabel(id, live.lanes)}</label
+								>
+								<select
+									id="source-{lane}"
+									class={input}
+									disabled={!isOwner}
+									bind:value={plan.sources[lane]}
+								>
+									<option value="">Base</option>
+									{#each presetNames as name (name)}
+										<option value={name}>Preset {name}</option>
+									{/each}
+								</select>
+							</li>
+						{/each}
+					</ul>
+				</section>
+			{/if}
+
 			<div role="tablist" aria-label="Config scope" class="flex flex-wrap gap-2">
 				{#each scopes as s (s)}
 					<button
@@ -298,6 +428,22 @@
 				aria-label="{scopeLabel(scope)} settings"
 				class="rounded-lg border border-line bg-surface p-4"
 			>
+				{#if scopePreset !== null}
+					<div class="mb-4 flex flex-wrap items-center gap-3">
+						<Button
+							variant="danger"
+							disabled={!isOwner || presetUsers.length > 0}
+							onclick={() => scopePreset !== null && deletePreset(scopePreset)}
+							>Delete preset</Button
+						>
+						{#if presetUsers.length}
+							<span class="text-sm text-muted"
+								>Used by {presetUsers.map((n) => laneLabel(n, live.lanes)).join(', ')}: move them to
+								Base or another preset first.</span
+							>
+						{/if}
+					</div>
+				{/if}
 				<ul class="flex flex-col gap-4">
 					{#if scope === BASE && edits[BASE]?.[LANE_SPLIT]}
 						<li class="grid gap-1 sm:grid-cols-[14rem_1fr] sm:items-start sm:gap-4">
@@ -328,7 +474,8 @@
 							{@const edit = edits[scope]?.[key.key]}
 							{#if edit}
 								{@const id = `field-${scope}-${key.key}`}
-								{@const ownerLocked = scope === BASE && key.owner_only && !isOwner}
+								{@const ownerLocked =
+									((scope === BASE && key.owner_only) || scopePreset !== null) && !isOwner}
 								{@const locked = (scope !== BASE && edit.useBase) || ownerLocked}
 								<li class="grid gap-1 sm:grid-cols-[14rem_1fr] sm:items-start sm:gap-4">
 									<div class="pt-3">
@@ -346,12 +493,13 @@
 												<input
 													type="checkbox"
 													class="size-5"
+													disabled={scopePreset !== null && !isOwner}
 													bind:checked={edit.useBase}
 													onchange={() => {
-														if (edit.useBase && config) edit.value = display(config.base[key.key]);
+														if (edit.useBase) edit.value = fallback(key.key);
 													}}
 												/>
-												Use base
+												{useLabel()}
 											</label>
 										{/if}
 										{#if fieldKind(key) === 'select'}

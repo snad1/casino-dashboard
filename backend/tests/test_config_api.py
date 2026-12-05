@@ -169,6 +169,7 @@ def test_a_preview_sends_pairs_built_on_the_server_and_returns_the_diff(
                 {"key": "multiplier", "old": 3.0, "new": 4.0, "apply": "restart", "removed": False}
             ]
         },
+        "presets": {},
         "warnings": [],
     }
     [call] = fake_agent.calls

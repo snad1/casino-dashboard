@@ -522,6 +522,54 @@ def test_config_pairs_refused(key: str, value: str) -> None:
         config_pair(SCHEMA, key, value)
 
 
+PRESET_SCHEMA = {
+    **SCHEMA,
+    "lanes": {**SCHEMA["lanes"], "presets": {"name_pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"}},
+}
+
+
+@pytest.mark.parametrize(
+    "key,value,item",
+    [
+        ("preset.dice-2gale.maxloss", "0.01", "preset.dice-2gale.max_loss=0.01"),
+        ("preset.dice-2gale.base_bet", "0.00000002", "preset.dice-2gale.base_bet=0.00000002"),
+        ("preset.dice-2gale.game", "default", "preset.dice-2gale.game=default"),
+        ("preset.dice-2gale", "delete", "preset.dice-2gale=delete"),
+        ("lane1.preset", "Dice-2Gale", "lane1.preset=dice-2gale"),
+        ("lane10.preset", "inherit", "lane10.preset=default"),
+    ],
+)
+def test_preset_pairs_accepted_when_the_bot_runs_presets(key: str, value: str, item: str) -> None:
+    assert config_pair(PRESET_SCHEMA, key, value) == item
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [
+        ("preset.dice-2gale.delay_martin_threshold", "3"),
+        ("preset.dice-2gale.nope", "1"),
+        ("preset.dice-2gale.maxloss", "nan"),
+        ("preset.Bad Name.maxloss", "1"),
+        ("preset.-x.maxloss", "1"),
+        ("preset.dice-2gale", "keep"),
+        ("preset.a.b.c", "1"),
+        ("lane0.preset", "x"),
+        ("lane11.preset", "x"),
+        ("lane2.preset", "bad name"),
+        ("lane2.preset", "x\n--json"),
+    ],
+)
+def test_bad_preset_pairs_are_refused(key: str, value: str) -> None:
+    with pytest.raises(InvalidArgs):
+        config_pair(PRESET_SCHEMA, key, value)
+
+
+@pytest.mark.parametrize("key", ["preset.dice-2gale.maxloss", "lane1.preset", "lane2.preset"])
+def test_a_bot_without_presets_refuses_preset_pairs(key: str) -> None:
+    with pytest.raises(InvalidArgs):
+        config_pair(SCHEMA, key, "1")
+
+
 async def test_config_set_runs_the_dry_run_first_then_the_set() -> None:
     runner = FakeRunner(
         RunResult(0, json.dumps(SCHEMA), ""),

@@ -572,3 +572,126 @@ test('the owner edits the settings every lane shares', async ({ page }) => {
 	await expect(page.getByLabel('purge_days')).toBeEnabled();
 	await expect(page.getByText('Only the owner can change this.')).toHaveCount(0);
 });
+
+const ownerMe = { ...adminMe, roles: [{ service: null, role: 'owner' }] };
+const WITH_PRESETS = {
+	...CONFIG,
+	presets: { gale: { multiplier: 4 } },
+	lane_presets: { '2': 'gale' }
+};
+
+test('the owner makes a preset and moves lanes 1 and 2 onto it', async ({ page }) => {
+	const preview = {
+		base: [],
+		lanes: {
+			'1': [row('preset', null, 'dice-2gale', 'restart')],
+			'2': [row('preset', 'gale', 'dice-2gale', 'restart')]
+		},
+		presets: { 'dice-2gale': [row('multiplier', null, 5, 'restart')] },
+		warnings: []
+	};
+	const { posts } = await rig(page, ownerMe, {
+		'GET /wolfbet/config': () => ({ status: 200, json: WITH_PRESETS }),
+		'POST /wolfbet/config/preview': () => ({ status: 200, json: preview })
+	});
+	await page.goto('/wolfbet/config');
+	await page.getByLabel('New preset name').fill('Bad Name');
+	await expect(page.getByText('Use a-z, 0-9, _ or -')).toBeVisible();
+	await page.getByLabel('New preset name').fill('dice-2gale');
+	await page.getByRole('button', { name: 'New preset' }).click();
+	await expect(page.getByRole('tab', { name: 'Preset dice-2gale' })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
+	const multiplier = page.getByRole('listitem').filter({ has: page.getByLabel('multiplier') });
+	await expect(multiplier.getByLabel('Not set in preset')).toBeChecked();
+	await multiplier.getByLabel('Not set in preset').uncheck();
+	await page.getByLabel('multiplier').fill('5');
+	await page.getByLabel('Lane 1', { exact: true }).selectOption({ label: 'Preset dice-2gale' });
+	await page.getByLabel('Lane 2', { exact: true }).selectOption({ label: 'Preset dice-2gale' });
+
+	await page.getByRole('button', { name: 'Preview' }).click();
+	const diff = page.getByRole('region', { name: 'Changes' });
+	await expect(diff.getByRole('row').nth(1)).toContainText('Lane 1Config sourceBasedice-2gale');
+	await expect(diff.getByRole('row').nth(2)).toContainText('Lane 2Config sourcegaledice-2gale');
+	await expect(diff.getByRole('row').nth(3)).toContainText(
+		'Preset dice-2galemultiplier5Restarts each lane on this preset at its session end'
+	);
+	expect(posts).toEqual([
+		{
+			path: '/wolfbet/config/preview',
+			body: {
+				changes: [
+					{ key: 'multiplier', value: '5', preset: 'dice-2gale' },
+					{ key: 'preset', value: 'dice-2gale', lane: 1 },
+					{ key: 'preset', value: 'dice-2gale', lane: 2 }
+				]
+			}
+		}
+	]);
+});
+
+test('a lane on a preset reads its values and falls back to the preset', async ({ page }) => {
+	const onPreset = { ...WITH_PRESETS, lanes: { '2': { max_loss: 0.5 } } };
+	await rig(page, ownerMe, { 'GET /wolfbet/config': () => ({ status: 200, json: onPreset }) });
+	await page.goto('/wolfbet/config');
+	await page.getByRole('tab', { name: 'Lane 2' }).click();
+	const multiplier = page.getByRole('listitem').filter({ has: page.getByLabel('multiplier') });
+	await expect(multiplier.getByLabel('Use preset')).toBeChecked();
+	await expect(page.getByLabel('multiplier')).toHaveValue('4');
+	const maxLoss = page.getByRole('listitem').filter({ has: page.getByLabel('max_loss') });
+	await maxLoss.getByLabel('Use preset').check();
+	await expect(page.getByLabel('max_loss')).toHaveValue('0.02');
+});
+
+test('a preset a lane still uses cannot be deleted', async ({ page }) => {
+	const { posts } = await rig(page, ownerMe, {
+		'GET /wolfbet/config': () => ({ status: 200, json: WITH_PRESETS })
+	});
+	await page.goto('/wolfbet/config');
+	await page.getByRole('tab', { name: 'Preset gale' }).click();
+	const remove = page.getByRole('button', { name: 'Delete preset' });
+	await expect(remove).toBeDisabled();
+	await expect(page.getByText('Used by Lane 2')).toBeVisible();
+
+	await page.getByLabel('Lane 2', { exact: true }).selectOption({ label: 'Base' });
+	await page.getByRole('tab', { name: 'Preset gale' }).click();
+	await remove.click();
+	await expect(page.getByRole('tab', { name: 'Preset gale' })).toHaveCount(0);
+	await page.getByRole('button', { name: 'Preview' }).click();
+	expect(posts[0]?.body).toEqual({
+		changes: [
+			{ key: 'preset', value: 'default', lane: 2 },
+			{ key: 'preset', value: 'delete', preset: 'gale' }
+		]
+	});
+});
+
+test('only the owner changes presets and which preset a lane runs from', async ({ page }) => {
+	await rig(page, operatorMe, {
+		'GET /wolfbet/config': () => ({ status: 200, json: WITH_PRESETS })
+	});
+	await page.goto('/wolfbet/config');
+	await expect(page.getByLabel('New preset name')).toBeDisabled();
+	await expect(page.getByLabel('Lane 1', { exact: true })).toBeDisabled();
+	await page.getByRole('tab', { name: 'Preset gale' }).click();
+	await expect(page.getByLabel('multiplier')).toBeDisabled();
+	await expect(page.getByRole('button', { name: 'Delete preset' })).toBeDisabled();
+});
+
+test('a base bet too small to grow shows the bot refusal', async ({ page }) => {
+	const refusal =
+		"Martingale can't grow: 0.00000001 × 1.26 rounds back to 0.00000001. Use a base bet of at least 0.00000002, or a larger loss mult.";
+	await rig(page, ownerMe, {
+		'GET /wolfbet/config': () => ({ status: 200, json: WITH_PRESETS }),
+		'POST /wolfbet/config/preview': () => ({ status: 422, json: { detail: refusal } })
+	});
+	await page.goto('/wolfbet/config');
+	await page.getByRole('tab', { name: 'Preset gale' }).click();
+	const base = page.getByRole('listitem').filter({ has: page.getByLabel('base_bet') });
+	await base.getByLabel('Not set in preset').uncheck();
+	await page.getByLabel('base_bet').fill('0.00000001');
+	await page.getByRole('button', { name: 'Preview' }).click();
+	await expect(page.getByText(refusal)).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+});

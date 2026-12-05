@@ -392,8 +392,40 @@ _CONFIG_SPEC = CommandSpec(ConfigArgs, lambda _a, _p: [], 60, mutating=True, jso
 _TEXT_SPEC = CommandSpec(NoArgs, lambda _a, _p: [], 60)
 
 
+def _preset_pair(schema: dict[str, Any], pattern: str, name: str, value: str) -> str:
+    """`preset.NAME.key=value`, `preset.NAME=delete` or `laneK.preset=NAME|default`, for a bot
+    whose schema says it runs lanes from presets."""
+    lanes = schema["lanes"]
+    unset = value.strip().lower() in lanes["unset_values"]
+    if name.startswith("lane"):
+        number = int(name[4:].split(".", 1)[0])
+        if not 1 <= number <= lanes["override_lanes"]["max"]:
+            raise InvalidArgs("a lane preset is laneK.preset with K in the allowed lanes")
+        preset = "default" if unset else value.strip().lower()
+        if not unset and not re.fullmatch(pattern, preset):
+            raise InvalidValue("preset", "is not a valid preset name")
+        return f"lane{number}.preset={preset}"
+    parts = name.split(".")
+    if len(parts) not in (2, 3) or not re.fullmatch(pattern, parts[1]):
+        raise InvalidArgs("presets are preset.NAME.key or preset.NAME")
+    if len(parts) == 2:
+        if value.strip().lower() != "delete":
+            raise InvalidValue("preset", "only delete applies to a whole preset")
+        return f"preset.{parts[1]}=delete"
+    keys = {k["key"]: k for k in schema["keys"]}
+    aliases = {alias: k["key"] for k in schema["keys"] for alias in k["aliases"]}
+    entry = keys.get(aliases.get(parts[2], parts[2]))
+    if entry is None:
+        raise InvalidArgs("unknown config key")
+    if not entry["lane_overridable"]:
+        raise InvalidValue(entry["key"], "cannot be part of a preset")
+    head = f"preset.{parts[1]}.{entry['key']}"
+    return f"{head}=default" if unset else f"{head}={config_value(entry, value)}"
+
+
 def config_pair(schema: dict[str, Any], key: str, value: str) -> str:
-    """One validated `key=value` item: a known key (or alias), lanes, lane_split or laneK.key."""
+    """One validated `key=value` item: a known key (or alias), lanes, lane_split, laneK.key or,
+    where the bot runs lanes from presets, a preset pair."""
     lanes = schema["lanes"]
     keys = {k["key"]: k for k in schema["keys"]}
     aliases = {alias: k["key"] for k in schema["keys"] for alias in k["aliases"]}
@@ -406,6 +438,9 @@ def config_pair(schema: dict[str, Any], key: str, value: str) -> str:
             {"key": "lane_split", "type": "string", "choices": lanes["split"]["choices"]}, value
         )
         return f"lane_split={split}"
+    presets = lanes.get("presets")
+    if presets and (name.startswith("preset.") or re.fullmatch(r"lane\d+\.preset", name)):
+        return _preset_pair(schema, presets["name_pattern"], name, value)
     lane_prefix = ""
     if name.startswith("lane") and "." in name:
         head, name = name.split(".", 1)
