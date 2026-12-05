@@ -5,7 +5,7 @@ config, and runs the dry run; nothing here writes. Saving goes through the `conf
 control action, which is idempotent, stepped up and audited. Only keys the schema lists
 are returned, so the api key and anything else the bot keeps never reach the browser. Base
 settings every lane shares, and the account ones, are marked `owner_only`: saving them
-needs the owner.
+needs the owner. `presets` is None for a bot that does not run lanes from presets.
 """
 
 import asyncio
@@ -93,6 +93,8 @@ class ConfigOut(BaseModel):
     lanes: dict[str, dict[str, JsonValue]]
     pending: dict[str, list[PendingRow]] = {}
     rollout: dict[str, Literal["new", "waiting for session end", "old"]] = {}
+    presets: dict[str, dict[str, JsonValue]] | None = None
+    lane_presets: dict[str, str] = {}
 
 
 class DiffRow(BaseModel):
@@ -106,6 +108,7 @@ class DiffRow(BaseModel):
 class PreviewOut(BaseModel):
     base: list[DiffRow]
     lanes: dict[str, list[DiffRow]]
+    presets: dict[str, list[DiffRow]] = {}
     warnings: list[str]
 
 
@@ -181,6 +184,15 @@ async def get_config(service: ServiceName, request: Request, _: Writer) -> Confi
                 for lane, rows in show.get("pending", {}).items()
             },
             rollout=show.get("rollout", {}),
+            presets=(
+                None
+                if show.get("presets") is None
+                else {
+                    name: {k: v for k, v in values.items() if k in names}
+                    for name, values in show["presets"].items()
+                }
+            ),
+            lane_presets=show.get("lane_presets", {}),
         )
     except (KeyError, TypeError, AttributeError, ValidationError):
         log.warning("config reply did not match the schema")

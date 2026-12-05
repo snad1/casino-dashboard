@@ -1104,7 +1104,7 @@
       },
       "ConfigChange": {
         "additionalProperties": false,
-        "description": "One config edit: `lane` set overrides that lane, and the value `default` drops it.",
+        "description": "One config edit: `lane` set overrides that lane, and the value `default` drops it.\n\n`preset` set edits that preset instead (key `preset` with the value `delete` deletes it).\nThe key `preset` on a lane, lane 1 too, moves the lane to a preset; `default` back to Base.",
         "properties": {
           "key": {
             "pattern": "^[a-z][a-z0-9_]{0,39}$",
@@ -1115,7 +1115,7 @@
             "anyOf": [
               {
                 "maximum": 99.0,
-                "minimum": 2.0,
+                "minimum": 1.0,
                 "type": "integer"
               },
               {
@@ -1123,6 +1123,18 @@
               }
             ],
             "title": "Lane"
+          },
+          "preset": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preset"
           },
           "value": {
             "maxLength": 4000,
@@ -1335,6 +1347,14 @@
             "title": "Lane Ids",
             "type": "array"
           },
+          "lane_presets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Lane Presets",
+            "type": "object"
+          },
           "lane_split": {
             "title": "Lane Split",
             "type": "string"
@@ -1362,6 +1382,23 @@
             "default": {},
             "title": "Pending",
             "type": "object"
+          },
+          "presets": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/JsonValue"
+                  },
+                  "type": "object"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Presets"
           },
           "rollout": {
             "additionalProperties": {
@@ -2983,6 +3020,17 @@
               "type": "array"
             },
             "title": "Lanes",
+            "type": "object"
+          },
+          "presets": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/DiffRow"
+              },
+              "type": "array"
+            },
+            "default": {},
+            "title": "Presets",
             "type": "object"
           },
           "warnings": {

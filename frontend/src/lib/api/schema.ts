@@ -2300,12 +2300,17 @@ export interface components {
 		/**
 		 * ConfigChange
 		 * @description One config edit: `lane` set overrides that lane, and the value `default` drops it.
+		 *
+		 *     `preset` set edits that preset instead (key `preset` with the value `delete` deletes it).
+		 *     The key `preset` on a lane, lane 1 too, moves the lane to a preset; `default` back to Base.
 		 */
 		ConfigChange: {
 			/** Key */
 			key: string;
 			/** Lane */
 			lane?: number | null;
+			/** Preset */
+			preset?: string | null;
 			/** Value */
 			value: string;
 		};
@@ -2367,6 +2372,13 @@ export interface components {
 			lane_count: number;
 			/** Lane Ids */
 			lane_ids: number[];
+			/**
+			 * Lane Presets
+			 * @default {}
+			 */
+			lane_presets: {
+				[key: string]: string;
+			};
 			/** Lane Split */
 			lane_split: string;
 			/** Lanes */
@@ -2383,6 +2395,12 @@ export interface components {
 			pending: {
 				[key: string]: components['schemas']['PendingRow'][];
 			};
+			/** Presets */
+			presets?: {
+				[key: string]: {
+					[key: string]: components['schemas']['JsonValue'];
+				};
+			} | null;
 			/**
 			 * Rollout
 			 * @default {}
@@ -2911,6 +2929,13 @@ export interface components {
 			base: components['schemas']['DiffRow'][];
 			/** Lanes */
 			lanes: {
+				[key: string]: components['schemas']['DiffRow'][];
+			};
+			/**
+			 * Presets
+			 * @default {}
+			 */
+			presets: {
 				[key: string]: components['schemas']['DiffRow'][];
 			};
 			/** Warnings */

@@ -8,9 +8,25 @@ export type ConfigChange = components['schemas']['ConfigChange'];
 export type Preview = components['schemas']['PreviewOut'];
 export type DiffRow = components['schemas']['DiffRow'];
 export type FieldKind = 'select' | 'boolean' | 'number' | 'text' | 'long';
-/** `base`, or a lane number as text ("2"), the way the api keys lane overrides. */
+/** `base`, a lane number as text ("2") the way the api keys lane overrides, or
+ * `preset:NAME` for a preset. */
 export type Scope = string;
 export const BASE: Scope = 'base';
+export const PRESET_KEY = 'preset';
+const PRESET_SCOPE = 'preset:';
+/** The bot's preset names: a-z, 0-9, _ or -, up to 32, starting with a letter or digit. */
+export const PRESET_NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+
+export const presetScope = (name: string): Scope => `${PRESET_SCOPE}${name}`;
+/** The preset a scope edits, or null for Base and lanes. */
+export const presetOf = (scope: Scope): string | null =>
+	scope.startsWith(PRESET_SCOPE) ? scope.slice(PRESET_SCOPE.length) : null;
+
+/** The preset each lane runs from as the user left it ('' = Base), and the presets to delete. */
+export interface PresetPlan {
+	sources: Record<string, string>;
+	deleted: string[];
+}
 export const LANE_SPLIT = 'lane_split';
 export const RELOAD_WAIT_MS = 10_000;
 
@@ -75,15 +91,35 @@ export function pendingText(rows: ConfigOut['pending'][string], keys: ConfigKey[
 		.join(', ');
 }
 
-export function overridden(config: ConfigOut, scope: Scope, key: string): boolean {
-	return scope !== BASE && key in (config.lanes[scope] ?? {});
+/** The values a scope sets itself: a lane's overrides or a preset's fields. */
+function own(config: ConfigOut, scope: Scope): Record<string, unknown> {
+	if (scope === BASE) return {};
+	const preset = presetOf(scope);
+	return (preset !== null ? config.presets?.[preset] : config.lanes[scope]) ?? {};
 }
 
-/** What `key` currently is in `scope`: a lane without an override reads the base value. */
+export function overridden(config: ConfigOut, scope: Scope, key: string): boolean {
+	return scope !== BASE && key in own(config, scope);
+}
+
+/** The preset lane `lane` runs from, or null for Base. */
+export function lanePreset(config: ConfigOut, lane: string): string | null {
+	return config.lane_presets?.[lane] ?? null;
+}
+
+/** What `key` reads in `scope` without a value of its own: Base, or for a lane on a preset
+ * the preset's value when it sets one. */
+export function inherited(config: ConfigOut, scope: Scope, key: string): string {
+	const preset = presetOf(scope) === null && scope !== BASE ? lanePreset(config, scope) : null;
+	const values = preset !== null ? config.presets?.[preset] : undefined;
+	return display(values && key in values ? values[key] : config.base[key]);
+}
+
+/** What `key` currently is in `scope`: its own value, else what it inherits. */
 export function current(config: ConfigOut, scope: Scope, key: string): string {
 	if (key === LANE_SPLIT) return config.lane_split;
-	if (overridden(config, scope, key)) return display(config.lanes[scope]?.[key]);
-	return display(config.base[key]);
+	if (overridden(config, scope, key)) return display(own(config, scope)[key]);
+	return inherited(config, scope, key);
 }
 
 /** The form's starting state for `scope`, one entry per key shown there. */
@@ -103,24 +139,46 @@ export function initialEdits(config: ConfigOut, scope: Scope): Record<string, Ed
  * the bot's `key=value` text itself. An emptied field is "off" when the key allows it, and
  * ticking "Use base" on an overridden lane key sends "default" to drop the override.
  */
-export function changesFrom(config: ConfigOut, edits: Edits): ConfigChange[] {
+export function changesFrom(
+	config: ConfigOut,
+	edits: Edits,
+	plan: PresetPlan = { sources: {}, deleted: [] }
+): ConfigChange[] {
 	const offAllowed = new Set(config.keys.filter((k) => k.off_allowed).map((k) => k.key));
 	const changes: ConfigChange[] = [];
-	const scopes = Object.keys(edits).sort((a, b) =>
-		a === BASE ? -1 : b === BASE ? 1 : Number(a) - Number(b)
-	);
+	const rank = (s: Scope) => (s === BASE ? -1 : presetOf(s) !== null ? 1e9 : Number(s));
+	const scopes = Object.keys(edits).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
 	for (const scope of scopes) {
-		const lane = scope === BASE ? null : Number(scope);
+		const preset = presetOf(scope);
+		if (preset !== null && plan.deleted.includes(preset)) continue;
+		const target =
+			scope === BASE ? { lane: null } : preset !== null ? { preset } : { lane: Number(scope) };
 		for (const [key, edit] of Object.entries(edits[scope] ?? {})) {
-			if (lane !== null && edit.useBase) {
-				if (overridden(config, scope, key)) changes.push({ key, value: 'default', lane });
+			if (scope !== BASE && edit.useBase) {
+				if (overridden(config, scope, key)) changes.push({ key, value: 'default', ...target });
 				continue;
 			}
 			// The bot takes each value as one line; a rules textarea may hold several.
 			const value = edit.value.replace(/\s*[\r\n]+\s*/g, ' ').trim();
-			if (value === current(config, scope, key)) continue;
-			changes.push({ key, value: value === '' && offAllowed.has(key) ? 'off' : value, lane });
+			if (
+				value === current(config, scope, key) &&
+				(preset === null || overridden(config, scope, key))
+			)
+				continue;
+			changes.push({
+				key,
+				value: value === '' && offAllowed.has(key) ? 'off' : value,
+				...target
+			});
 		}
+	}
+	for (const [lane, source] of Object.entries(plan.sources)) {
+		if (source === (lanePreset(config, lane) ?? '')) continue;
+		changes.push({ key: PRESET_KEY, value: source || 'default', lane: Number(lane) });
+	}
+	for (const preset of plan.deleted) {
+		if (preset in (config.presets ?? {}))
+			changes.push({ key: PRESET_KEY, value: 'delete', preset });
 	}
 	return changes;
 }
@@ -135,6 +193,7 @@ export function needsRestart(preview: Preview): boolean {
  * affects, each at its own session end, so no other lane is cut short. */
 export function costLabel(apply: string, scope: Scope): string {
 	if (apply === 'live') return 'Applies live';
+	if (presetOf(scope) !== null) return 'Restarts each lane on this preset at its session end';
 	return scope === BASE
 		? 'Restarts each lane that uses it at its session end'
 		: `Restarts lane ${scope} at its session end`;
@@ -147,7 +206,7 @@ export function costLabel(apply: string, scope: Scope): string {
  */
 export function restartPlan(
 	preview: Preview,
-	config: Pick<ConfigOut, 'lane_ids' | 'lanes'>
+	config: Pick<ConfigOut, 'lane_ids' | 'lanes' | 'presets' | 'lane_presets'>
 ): number[] {
 	const restartKeys = (rows: DiffRow[]) =>
 		rows.filter((row) => row.apply === 'restart').map((row) => row.key);
@@ -157,7 +216,11 @@ export function restartPlan(
 	}
 	const baseKeys = restartKeys(preview.base);
 	for (const lane of config.lane_ids) {
-		const own = config.lanes[String(lane)] ?? {};
+		const preset = config.lane_presets?.[String(lane)];
+		const own = {
+			...(preset ? config.presets?.[preset] : {}),
+			...(config.lanes[String(lane)] ?? {})
+		};
 		if (baseKeys.some((key) => !(key in own))) lanes.add(lane);
 	}
 	return [...lanes].sort((a, b) => a - b);

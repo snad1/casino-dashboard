@@ -157,17 +157,38 @@ class ConfigArgs(Args):
     pairs: dict[str, str] = Field(min_length=1, max_length=MAX_CONFIG_PAIRS)
 
 
+PRESET_KEY = "preset"
+PRESET_NAME = r"^[a-z0-9][a-z0-9_-]{0,31}$"
+
+
 class ConfigChange(Args):
-    """One config edit: `lane` set overrides that lane, and the value `default` drops it."""
+    """One config edit: `lane` set overrides that lane, and the value `default` drops it.
+
+    `preset` set edits that preset instead (key `preset` with the value `delete` deletes it).
+    The key `preset` on a lane, lane 1 too, moves the lane to a preset; `default` back to Base.
+    """
 
     key: str = Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")
     value: str = Field(max_length=RULES_MAX_CHARS, pattern=r"^[^\x00-\x1f\x7f]*$")
-    lane: int | None = Field(default=None, ge=2, le=LANE_ID_MAX)
+    lane: int | None = Field(default=None, ge=1, le=LANE_ID_MAX)
+    preset: str | None = Field(default=None, pattern=PRESET_NAME)
 
     @model_validator(mode="after")
     def _short_unless_rules(self) -> "ConfigChange":
         if self.key != "custom_rules_text" and len(self.value) > VALUE_MAX_CHARS:
             raise ValueError(f"value must be at most {VALUE_MAX_CHARS} characters")
+        return self
+
+    @model_validator(mode="after")
+    def _one_target(self) -> "ConfigChange":
+        if self.lane is not None and self.preset is not None:
+            raise ValueError("a change targets a lane or a preset, not both")
+        if self.key == PRESET_KEY and self.lane is None and self.preset is None:
+            raise ValueError("preset applies to a lane or names the preset to delete")
+        if self.key == PRESET_KEY and self.preset is not None and self.value != "delete":
+            raise ValueError("a whole preset can only be deleted")
+        if self.lane == 1 and self.key != PRESET_KEY:
+            raise ValueError("lane 1 runs from Base or a preset; it has no overrides")
         return self
 
 
@@ -176,7 +197,7 @@ class ConfigChanges(Args):
 
     @model_validator(mode="after")
     def _each_key_once(self) -> "ConfigChanges":
-        targets = [(c.key, c.lane) for c in self.changes]
+        targets = [(c.key, c.lane, c.preset) for c in self.changes]
         if len(set(targets)) != len(targets):
             raise ValueError("each key may change once per lane")
         return self
@@ -200,16 +221,28 @@ OWNER_KEYS = frozenset(
 
 
 def owner_keys(body: ConfigChanges) -> list[str]:
-    """The base changes in `body` that only the owner may make."""
-    return sorted(c.key for c in body.changes if c.lane is None and c.key in OWNER_KEYS)
+    """The changes in `body` that only the owner may make: shared and account base settings,
+    any preset (it reaches every lane on it, with its key) and moving a lane to a preset."""
+    owned = set()
+    for c in body.changes:
+        if c.preset is not None:
+            owned.add(f"preset {c.preset}")
+        elif c.key == PRESET_KEY:
+            owned.add(f"lane {c.lane}'s preset")
+        elif c.lane is None and c.key in OWNER_KEYS:
+            owned.add(c.key)
+    return sorted(owned)
+
+
+def _pair_key(c: ConfigChange) -> str:
+    if c.preset is not None:
+        return f"preset.{c.preset}" if c.key == PRESET_KEY else f"preset.{c.preset}.{c.key}"
+    return f"lane{c.lane}.{c.key}" if c.lane is not None else c.key
 
 
 def config_pairs(body: ConfigChanges) -> dict[str, Any]:
     """The agent's `pairs`, built here so a client never writes `key=value` text itself."""
-    pairs = {
-        (f"lane{c.lane}.{c.key}" if c.lane is not None else c.key): c.value for c in body.changes
-    }
-    return ConfigArgs(pairs=pairs).model_dump()
+    return ConfigArgs(pairs={_pair_key(c): c.value for c in body.changes}).model_dump()
 
 
 _BASIC = Perm.CONTROL_BASIC

@@ -27,7 +27,9 @@ const config = (base_bet: number, lanes: ConfigOut['lanes'] = {}): ConfigOut => 
 	base: { base_bet },
 	lanes,
 	pending: {},
-	rollout: {}
+	rollout: {},
+	presets: null,
+	lane_presets: {}
 });
 
 describe('laneShares', () => {
