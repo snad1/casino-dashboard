@@ -50,6 +50,15 @@ WOLFBET_BETS = BetColumns("b.multiplier", "b.rule", "b.bet_value")
 
 
 @dataclass(frozen=True)
+class AccountField:
+    """One secret of an account login; an optional one may be left empty."""
+
+    name: str
+    label: str
+    optional: bool = False
+
+
+@dataclass(frozen=True)
 class ServiceEntry:
     name: str
     label: str
@@ -58,7 +67,7 @@ class ServiceEntry:
     controls: Mapping[str, ControlAction]
     files: BotFiles
     bets: BetColumns = WOLFBET_BETS
-    account_fields: tuple[tuple[str, str], ...] = ()
+    account_fields: tuple[AccountField, ...] = ()
 
 
 KNOWN: dict[str, ServiceEntry] = {
@@ -100,9 +109,10 @@ KNOWN: dict[str, ServiceEntry] = {
         BotFiles(".stake_autobot.db", ".stake_autobot-*.db", ".stake_autobot.json"),
         BetColumns("b.multiplier_target", "NULL", "NULL"),
         (
-            ("access_token", "Access token (x-access-token)"),
-            ("lockdown_token", "Lockdown token (x-lockdown-token)"),
-            ("cookie", "Cookie header"),
+            AccountField("access_token", "Access token (x-access-token)"),
+            # Stake's site no longer sends this header, so a new login may not have one.
+            AccountField("lockdown_token", "Lockdown token (x-lockdown-token)", optional=True),
+            AccountField("cookie", "Cookie header"),
         ),
     ),
     # DuckDice stores the win chance it bet on as bet_value, so WolfBet's columns fit.
