@@ -45,11 +45,16 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "optional": {
+            "title": "Optional",
+            "type": "boolean"
           }
         },
         "required": [
           "name",
-          "label"
+          "label",
+          "optional"
         ],
         "title": "AccountFieldOut",
         "type": "object"

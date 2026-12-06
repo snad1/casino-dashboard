@@ -98,7 +98,7 @@ def test_an_account_login_reaches_the_agent_as_its_fields_in_order(
     assert list(call["args"]["secret"].items()) == list(LOGIN.items())
 
 
-@pytest.mark.parametrize("field", ["access_token", "lockdown_token", "cookie"])
+@pytest.mark.parametrize("field", ["access_token", "cookie"])
 def test_a_missing_field_is_named_and_nothing_runs(
     client_as: Any, fake_agent: FakeAgent, field: str
 ) -> None:
@@ -109,6 +109,18 @@ def test_a_missing_field_is_named_and_nothing_runs(
     del absent["account"][field]
     assert _add(client, absent).json()["detail"] == f"{field} is missing"
     assert fake_agent.calls == []
+
+
+def test_a_login_without_a_lockdown_token_reaches_the_agent_with_it_empty(
+    client_as: Any, fake_agent: FakeAgent, account: Account
+) -> None:
+    client = client_as(Role.ADMIN)
+    fake_agent.reply = _bot({"v": 1, "key": _row(owner_user_id=account.id), "note": None})
+    absent = _login_body()
+    del absent["account"]["lockdown_token"]
+    for body in (_login_body(lockdown_token=""), absent):
+        assert _add(client, body).status_code == 201
+        assert fake_agent.calls[-1]["args"]["secret"] == {**LOGIN, "lockdown_token": ""}
 
 
 @pytest.mark.parametrize(
@@ -200,6 +212,7 @@ def test_services_name_stakes_login_fields(client_as: Any) -> None:
     assert fields["wolfbet"] == []
     assert [f["name"] for f in fields["stake"]] == list(LOGIN)
     assert fields["stake"][2]["label"] == "Cookie header"
+    assert [f["optional"] for f in fields["stake"]] == [False, True, False]
 
 
 def test_outside_detail_envs_a_refused_login_is_not_echoed(

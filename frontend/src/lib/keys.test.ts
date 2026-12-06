@@ -60,9 +60,9 @@ describe('key secrets', () => {
 
 describe('account logins', () => {
 	const fields = [
-		{ name: 'access_token', label: 'Access token' },
-		{ name: 'lockdown_token', label: 'Lockdown token' },
-		{ name: 'cookie', label: 'Cookie header' }
+		{ name: 'access_token', label: 'Access token', optional: false },
+		{ name: 'lockdown_token', label: 'Lockdown token', optional: true },
+		{ name: 'cookie', label: 'Cookie header', optional: false }
 	];
 	const login = {
 		access_token: 'stake-SECRET-token-0123456789',
@@ -77,6 +77,12 @@ describe('account logins', () => {
 	it('names the first missing field', () => {
 		expect(accountError(fields, { ...login, cookie: '' })).toBe('cookie is missing');
 		expect(accountError(fields, { cookie: login.cookie })).toBe('access_token is missing');
+	});
+
+	it('takes a login without its optional lockdown token', () => {
+		expect(accountError(fields, { ...login, lockdown_token: '' })).toBeNull();
+		const absent = { access_token: login.access_token, cookie: login.cookie };
+		expect(accountError(fields, absent)).toBeNull();
 	});
 
 	it('refuses a bad value without repeating it', () => {

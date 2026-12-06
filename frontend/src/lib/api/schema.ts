@@ -1998,6 +1998,8 @@ export interface components {
 			label: string;
 			/** Name */
 			name: string;
+			/** Optional */
+			optional: boolean;
 		};
 		/** ActionOut */
 		ActionOut: {

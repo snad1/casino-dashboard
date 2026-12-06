@@ -45,13 +45,14 @@ export function secretError(kind: KeyKind, value: string): string | null {
 	return null;
 }
 
-/** Why a login can't be saved: its first empty field, a bad first secret or a value that is
- * not printable on one line. Null when it can. Never repeats a value. */
+/** Why a login can't be saved: its first empty required field, a bad first secret or a value
+ * that is not printable on one line. Null when it can. Never repeats a value. */
 export function accountError(
 	fields: AccountField[],
 	values: Record<string, string>
 ): string | null {
-	for (const { name } of fields) if (!values[name]) return `${name} is missing`;
+	for (const { name, optional } of fields)
+		if (!optional && !values[name]) return `${name} is missing`;
 	for (const { name } of fields)
 		if (!LOGIN_LINE.test(values[name] ?? '')) return `${name} must be printable text on one line.`;
 	const first = fields[0];
