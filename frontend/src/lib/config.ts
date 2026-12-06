@@ -183,6 +183,79 @@ export function changesFrom(
 	return changes;
 }
 
+/** A raw proxy can carry a password and presets refuse it, so it is never copied or exported;
+ * `proxy_ref` names the vault entry instead. */
+const NOT_COPIED = new Set(['proxy']);
+
+/**
+ * The settings a new preset starts with, as form text: every lane setting Base has a value
+ * for, what a lane changes from Base (its preset's values, then its own), or a preset's own.
+ */
+export function copyValues(config: ConfigOut, source: Scope): Record<string, string> {
+	const keys = config.keys.filter((k) => k.lane_overridable && !NOT_COPIED.has(k.key));
+	const followed = presetOf(source) === null && source !== BASE ? lanePreset(config, source) : null;
+	const values: Record<string, unknown> =
+		source === BASE
+			? config.base
+			: { ...(followed !== null ? config.presets?.[followed] : {}), ...own(config, source) };
+	const out: Record<string, string> = {};
+	for (const { key } of keys) {
+		const text = key in values ? display(values[key]) : '';
+		if (text !== '') out[key] = text;
+	}
+	return out;
+}
+
+/** The form for a preset tab with `values` set as the preset's own. */
+export function presetEdits(
+	config: ConfigOut,
+	scope: Scope,
+	values: Record<string, string>
+): Record<string, Edit> {
+	const edits = initialEdits(config, scope);
+	for (const [key, value] of Object.entries(values)) {
+		if (edits[key]) edits[key] = { value, useBase: false };
+	}
+	return edits;
+}
+
+/** What a tab sets, as `key=value` lines the Paste box and the bot's config-set both read:
+ * every field on Base, only the fields a lane or preset sets itself elsewhere. */
+export function exportText(edits: Edits, scope: Scope): string {
+	return Object.entries(edits[scope] ?? {})
+		.filter(([key, edit]) => !NOT_COPIED.has(key) && (scope === BASE || !edit.useBase))
+		.map(([key, edit]) => `${key}=${edit.value.replace(/\s*[\r\n]+\s*/g, ' ').trim()}`)
+		.join('\n');
+}
+
+/** The changes that would send an empty value: the bot refuses those unless the key can be
+ * off, which `changesFrom` already sends as "off". */
+export function missingValues(changes: ConfigChange[]): Array<{ scope: Scope; key: string }> {
+	return changes
+		.filter((change) => change.value === '')
+		.map((change) => ({
+			scope: change.preset
+				? presetScope(change.preset)
+				: change.lane === null || change.lane === undefined
+					? BASE
+					: String(change.lane),
+			key: change.key
+		}));
+}
+
+/** Presets on the form that set nothing: the bot has nothing to save for them. */
+export function emptyPresets(edits: Edits, plan: PresetPlan): string[] {
+	return Object.entries(edits)
+		.map(([scope, fields]) => ({ name: presetOf(scope), fields }))
+		.filter(
+			(p): p is { name: string; fields: Record<string, Edit> } =>
+				p.name !== null &&
+				!plan.deleted.includes(p.name) &&
+				Object.values(p.fields).every((edit) => edit.useBase)
+		)
+		.map((p) => p.name);
+}
+
 export function needsRestart(preview: Preview): boolean {
 	return [...preview.base, ...Object.values(preview.lanes).flat()].some(
 		(row) => row.apply === 'restart'
@@ -285,17 +358,17 @@ const TRUE_WORDS = new Set(['on', 'yes', 'true']);
 const FALSE_WORDS = new Set(['off', 'no', 'false']);
 
 /**
- * Form values from pasted `key=value` lines or a `wolfctl config-show` table, for the Base
- * tab. A value the table wrapped onto more rows is cut off, so it is skipped rather than
+ * Form values from pasted `key=value` or `key: value` lines, a JSON object, or a
+ * `wolfctl config-show` table. A value the table wrapped onto more rows is cut off, so it is skipped rather than
  * half-filled; `api_key` never enters the form.
  */
 export function parsePasted(text: string, keys: ConfigKey[]): Pasted {
 	const byName = new Map(keys.map((k) => [k.key, k]));
-	const raw = new Map<string, string>();
+	const raw = jsonPairs(text) ?? new Map<string, string>();
 	const wrapped = new Set<string>();
 	const skipped: Pasted['skipped'] = [];
 	let last: string | null = null;
-	for (const line of text.split(/\r?\n/)) {
+	for (const line of raw.size ? [] : text.split(/\r?\n/)) {
 		const lanes = line.match(/^\s*Lanes:\s*\d+.*?\bsplit:\s*([a-z]+)/i);
 		if (lanes) {
 			raw.set(LANE_SPLIT, lanes[1] ?? '');
@@ -334,6 +407,19 @@ export function parsePasted(text: string, keys: ConfigKey[]): Pasted {
 		}
 	}
 	return { values, skipped };
+}
+
+/** A pasted JSON object as key and text pairs, or null when the text is not one. */
+function jsonPairs(text: string): Map<string, string> | null {
+	const trimmed = text.trim();
+	if (!trimmed.startsWith('{')) return null;
+	try {
+		const parsed: unknown = JSON.parse(trimmed);
+		if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+		return new Map(Object.entries(parsed).map(([key, value]) => [key, display(value)]));
+	} catch {
+		return null;
+	}
 }
 
 function formValue(key: ConfigKey, value: string): string {
