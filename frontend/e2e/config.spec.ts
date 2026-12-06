@@ -362,9 +362,9 @@ test('a viewer cannot open the editor', async ({ page }) => {
 test('a pasted config fills the form, and only the preview sends it', async ({ page }) => {
 	const { posts } = await rig(page, operatorMe);
 	await page.goto('/wolfbet/config');
-	await page.getByText('Paste config').click();
+	await page.getByText('Copy or paste settings').click();
 	await page
-		.getByLabel('Config to paste')
+		.getByLabel('Paste into Base')
 		.fill(
 			[
 				'│ api_key    │ eyJ0eXAi...MWu8 (SET) │ API bearer token │',
@@ -384,7 +384,7 @@ test('a pasted config fills the form, and only the preview sends it', async ({ p
 	await expect(page.getByLabel('max_loss')).toHaveValue('');
 	await expect(page.getByLabel('recurring')).toHaveValue('true');
 	await expect(page.getByLabel('lane_split')).toHaveValue('budget');
-	await expect(page.getByLabel('Config to paste')).toHaveValue('');
+	await expect(page.getByLabel('Paste into Base')).toHaveValue('');
 	expect(posts).toEqual([]);
 
 	await page.getByRole('button', { name: 'Preview' }).click();
@@ -598,6 +598,7 @@ test('the owner makes a preset and moves lanes 1 and 2 onto it', async ({ page }
 	await page.getByLabel('New preset name').fill('Bad Name');
 	await expect(page.getByText('Use a-z, 0-9, _ or -')).toBeVisible();
 	await page.getByLabel('New preset name').fill('dice-2gale');
+	await page.getByLabel('Start from').selectOption({ label: 'Nothing (follows Base)' });
 	await page.getByRole('button', { name: 'New preset' }).click();
 	await expect(page.getByRole('tab', { name: 'Preset dice-2gale' })).toHaveAttribute(
 		'aria-selected',
@@ -694,4 +695,103 @@ test('a base bet too small to grow shows the bot refusal', async ({ page }) => {
 	await page.getByRole('button', { name: 'Preview' }).click();
 	await expect(page.getByText(refusal)).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+});
+
+const previewBody = (posts: Rig['posts']) =>
+	(posts[0]?.body as { changes: Array<Record<string, unknown>> }).changes;
+
+test('a new preset starts as a copy of Base and saves every copied value', async ({ page }) => {
+	const { posts } = await rig(page, ownerMe, {
+		'GET /wolfbet/config': () => ({ status: 200, json: WITH_PRESETS })
+	});
+	await page.goto('/wolfbet/config');
+	await expect(page.getByLabel('Start from')).toHaveValue('base');
+	await page.getByLabel('New preset name').fill('copy');
+	await page.getByRole('button', { name: 'New preset' }).click();
+	const multiplier = page.getByRole('listitem').filter({ has: page.getByLabel('multiplier') });
+	await expect(multiplier.getByLabel('Not set in preset')).not.toBeChecked();
+	await expect(page.getByLabel('multiplier')).toHaveValue('2.01');
+	await page.getByRole('button', { name: 'Preview' }).click();
+	await expect(page.getByRole('region', { name: 'Changes' })).toBeVisible();
+	expect(previewBody(posts)).toEqual([
+		{ key: 'max_loss', value: '0.02', preset: 'copy' },
+		{ key: 'multiplier', value: '2.01', preset: 'copy' },
+		{ key: 'recurring', value: 'false', preset: 'copy' },
+		{ key: 'profit_increment_scope', value: 'session', preset: 'copy' },
+		{ key: 'base_bet', value: '0.00000001', preset: 'copy' }
+	]);
+});
+
+test('a duplicated preset keeps its values and saves only under the new name', async ({ page }) => {
+	const { posts } = await rig(page, ownerMe, {
+		'GET /wolfbet/config': () => ({ status: 200, json: WITH_PRESETS })
+	});
+	await page.goto('/wolfbet/config');
+	await page.getByRole('tab', { name: 'Preset gale' }).click();
+	await page.getByLabel('Duplicate as').fill('gale');
+	await expect(page.getByText('A preset with this name already exists.')).toBeVisible();
+	await page.getByLabel('Duplicate as').fill('gale-3');
+	await page.getByRole('button', { name: 'Duplicate' }).click();
+	await expect(page.getByRole('tab', { name: 'Preset gale-3' })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
+	await expect(page.getByLabel('multiplier')).toHaveValue('4');
+	await page.getByLabel('multiplier').fill('5');
+	await page.getByRole('button', { name: 'Preview' }).click();
+	await expect(page.getByRole('region', { name: 'Changes' })).toBeVisible();
+	expect(previewBody(posts)).toEqual([{ key: 'multiplier', value: '5', preset: 'gale-3' }]);
+});
+
+test('a tab copies out as text and takes pasted JSON as its own values', async ({ page }) => {
+	const { posts } = await rig(page, ownerMe, {
+		'GET /wolfbet/config': () => ({ status: 200, json: WITH_PRESETS })
+	});
+	await page.goto('/wolfbet/config');
+	await page.getByRole('tab', { name: 'Preset gale' }).click();
+	await page.getByText('Copy or paste settings').click();
+	await expect(page.getByLabel('Preset gale as text')).toHaveValue('multiplier=4');
+	await page.getByLabel('Paste into Preset gale').fill('{"recurring": true, "max_loss": 0.4}');
+	await page.getByRole('button', { name: 'Fill form' }).click();
+	await expect(page.getByText('Filled 2 fields.')).toBeVisible();
+	const recurring = page.getByRole('listitem').filter({ has: page.getByLabel('recurring') });
+	await expect(recurring.getByLabel('Not set in preset')).not.toBeChecked();
+	await page.getByRole('button', { name: 'Preview' }).click();
+	await expect(page.getByRole('region', { name: 'Changes' })).toBeVisible();
+	expect(previewBody(posts)).toEqual([
+		{ key: 'max_loss', value: '0.4', preset: 'gale' },
+		{ key: 'recurring', value: 'true', preset: 'gale' }
+	]);
+});
+
+test('an empty preset or an empty value says what is missing before Preview', async ({ page }) => {
+	await rig(page, ownerMe, { 'GET /wolfbet/config': () => ({ status: 200, json: WITH_PRESETS }) });
+	await page.goto('/wolfbet/config');
+	await page.getByLabel('New preset name').fill('blank');
+	await page.getByLabel('Start from').selectOption({ label: 'Nothing (follows Base)' });
+	await page.getByRole('button', { name: 'New preset' }).click();
+	const preview = page.getByRole('button', { name: 'Preview' });
+	await expect(page.getByText(/A preset needs at least one setting/)).toBeVisible();
+	await expect(preview).toBeDisabled();
+
+	const base = page.getByRole('listitem').filter({ has: page.getByLabel('base_bet') });
+	await base.getByLabel('Not set in preset').uncheck();
+	await page.getByLabel('base_bet').fill('');
+	await expect(base.getByText('Enter a value, or tick Not set in preset.')).toBeVisible();
+	await expect(preview).toBeDisabled();
+	await page.getByLabel('base_bet').fill('0.00000002');
+	await expect(preview).toBeEnabled();
+});
+
+test('only the owner copies, duplicates or pastes into a preset', async ({ page }) => {
+	await rig(page, operatorMe, {
+		'GET /wolfbet/config': () => ({ status: 200, json: WITH_PRESETS })
+	});
+	await page.goto('/wolfbet/config');
+	await expect(page.getByLabel('Start from')).toBeDisabled();
+	await page.getByRole('tab', { name: 'Preset gale' }).click();
+	await expect(page.getByLabel('Duplicate as')).toBeDisabled();
+	await page.getByText('Copy or paste settings').click();
+	await expect(page.getByLabel('Paste into Preset gale')).toBeDisabled();
+	await expect(page.getByLabel('Preset gale as text')).toHaveValue('multiplier=4');
 });

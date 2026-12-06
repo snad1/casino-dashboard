@@ -8,6 +8,9 @@
 		badgeClass,
 		BASE,
 		changesFrom,
+		copyValues,
+		emptyPresets,
+		exportText,
 		fieldKind,
 		hasLiveChange,
 		initialEdits,
@@ -16,11 +19,13 @@
 		inherited,
 		LANE_SPLIT,
 		laneScopes,
+		missingValues,
 		costLabel,
 		needsRestart,
 		restartPlan,
 		parsePasted,
 		PRESET_NAME,
+		presetEdits,
 		presetOf,
 		presetScope,
 		RELOAD_WAIT_MS,
@@ -73,6 +78,10 @@
 	let vault = $state<VaultKey[] | null>(null);
 	let plan = $state<PresetPlan>({ sources: {}, deleted: [] });
 	let newPreset = $state('');
+	/** What a new preset copies: a scope, or '' for nothing. */
+	let startFrom = $state<Scope>(BASE);
+	let duplicateName = $state('');
+	let copied = $state(false);
 
 	const presetNames = $derived(
 		Object.keys(edits)
@@ -80,15 +89,16 @@
 			.filter((name): name is string => name !== null && !plan.deleted.includes(name))
 			.sort()
 	);
-	const newPresetError = $derived(
-		!newPreset
+	const nameError = (name: string) =>
+		!name
 			? null
-			: !PRESET_NAME.test(newPreset)
+			: !PRESET_NAME.test(name)
 				? 'Use a-z, 0-9, _ or -, up to 32, starting with a letter or digit.'
-				: presetNames.includes(newPreset)
+				: presetNames.includes(name)
 					? 'A preset with this name already exists.'
-					: null
-	);
+					: null;
+	const newPresetError = $derived(nameError(newPreset));
+	const duplicateError = $derived(nameError(duplicateName));
 	const scopes = $derived(
 		config ? [BASE, ...tabsOf(config), ...presetNames.map(presetScope)] : [BASE]
 	);
@@ -124,6 +134,20 @@
 				)
 			: false
 	);
+	const missing = $derived(missingValues(changes));
+	const isMissing = (key: string) => missing.some((m) => m.scope === scope && m.key === key);
+	const unsetPresets = $derived(emptyPresets(edits, plan));
+	const blocked = $derived(
+		brokenRules
+			? 'Fix the rules JSON before Preview.'
+			: missing.length
+				? `Enter a value for ${missing.map((m) => `${m.key} on ${scopeLabel(m.scope)}`).join(', ')}, or tick its box to leave it unset.`
+				: unsetPresets.length
+					? `A preset needs at least one setting: untick "Not set in preset" on a field of ${unsetPresets.map((n) => `Preset ${n}`).join(', ')}, or start it from a copy.`
+					: null
+	);
+	const exported = $derived(exportText(edits, scope));
+	const pasteLocked = $derived(scopePreset !== null && !isOwner);
 	const previewFresh = $derived(preview !== null && previewFor === changesKey);
 	const applied = $derived(marks ? appliedSince(live.lanes, marks) : []);
 
@@ -224,30 +248,57 @@
 		if (!onlyRestart) waitTimer = setTimeout(() => (waitedOut = true), RELOAD_WAIT_MS);
 	}
 
-	/** Put a pasted config into the Base form; nothing is sent until Preview. */
+	/** Put a pasted config into the open tab, as values of its own on a lane or preset;
+	 * nothing is sent until Preview. */
 	function fillFromPaste() {
 		if (!config) return;
 		const out = parsePasted(pasteText, config.keys);
-		const base = edits[BASE] ?? {};
+		const fields = edits[scope] ?? {};
+		const skipped = [...out.skipped];
 		let filled = 0;
 		for (const [key, value] of Object.entries(out.values)) {
-			const edit = base[key];
-			if (!edit) continue;
+			const edit = fields[key];
+			if (!edit) {
+				skipped.push({ key, reason: 'same for every lane: set it on Base' });
+				continue;
+			}
 			edit.value = value;
+			edit.useBase = false;
 			filled++;
 		}
-		scope = BASE;
 		pasteText = '';
-		pasted = { filled, skipped: out.skipped };
+		pasted = { filled, skipped };
 	}
 
-	function addPreset() {
-		if (!config || newPresetError || !newPreset) return;
-		const created = presetScope(newPreset);
-		plan.deleted = plan.deleted.filter((name) => name !== newPreset);
-		edits[created] = initialEdits(config, created);
+	async function copyExport() {
+		try {
+			await navigator.clipboard.writeText(exported);
+			copied = true;
+		} catch {
+			copied = false;
+		}
+	}
+
+	/** Open a new preset tab, starting from a copy of `source` ('' = nothing set). */
+	function addPreset(name: string, source: Scope) {
+		if (!config || !name || nameError(name)) return;
+		const created = presetScope(name);
+		plan.deleted = plan.deleted.filter((n) => n !== name);
+		const values = source ? copyValues(config, source) : {};
+		const fromForm = presetOf(source) !== null ? sourceForm(source) : null;
+		edits[created] = presetEdits(config, created, fromForm ?? values);
 		scope = created;
-		newPreset = '';
+	}
+
+	/** A preset's values as the form has them now, so a copy keeps unsaved edits. */
+	function sourceForm(source: Scope): Record<string, string> | null {
+		const fields = edits[source];
+		if (!fields) return null;
+		return Object.fromEntries(
+			Object.entries(fields)
+				.filter(([key, edit]) => !edit.useBase && key !== 'proxy')
+				.map(([key, edit]) => [key, edit.value])
+		);
 	}
 
 	/** A saved preset is deleted on Save; one made on this page only leaves the form. */
@@ -321,40 +372,6 @@
 				<Notice>Saved. These changes apply after a restart.</Notice>
 			{/if}
 
-			<details class="rounded-lg border border-line bg-surface p-4">
-				<summary class="min-h-11 cursor-pointer content-center text-sm font-medium"
-					>Paste config</summary
-				>
-				<div class="mt-3 flex flex-col gap-3">
-					<label for="paste-config" class="text-sm font-medium">Config to paste</label>
-					<textarea
-						id="paste-config"
-						rows="8"
-						spellcheck="false"
-						autocomplete="off"
-						class="{input} py-2 font-mono text-sm"
-						placeholder="key=value lines, or the output of {ctl} config-show"
-						bind:value={pasteText}></textarea>
-					<p class="text-xs text-muted">
-						Fills the Base tab. Nothing is saved until you Preview and Save. The API key is never
-						taken from the paste.
-					</p>
-					<div>
-						<Button disabled={!pasteText.trim()} onclick={fillFromPaste}>Fill form</Button>
-					</div>
-				</div>
-			</details>
-			{#if pasted}
-				<Notice>
-					<span class="block">Filled {pasted.filled} fields.</span>
-					{#if pasted.skipped.length}
-						<span class="block"
-							>Not set: {pasted.skipped.map((s) => `${s.key} (${s.reason})`).join(', ')}</span
-						>
-					{/if}
-				</Notice>
-			{/if}
-
 			{#if config.presets !== null && config.presets !== undefined}
 				<section
 					class="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4"
@@ -382,10 +399,35 @@
 							/>
 							<span id="new-preset-error" class="text-xs text-loss">{newPresetError ?? ''}</span>
 						</div>
-						<Button disabled={!isOwner || !newPreset || newPresetError !== null} onclick={addPreset}
-							>New preset</Button
+						<div class="flex flex-col gap-1">
+							<label for="start-from" class="sr-only">Start from</label>
+							<select
+								id="start-from"
+								class="{input} w-56"
+								disabled={!isOwner}
+								bind:value={startFrom}
+							>
+								<option value="">Nothing (follows Base)</option>
+								<option value={BASE}>Copy of Base</option>
+								{#each config.lane_ids as id (id)}
+									<option value={String(id)}>Copy of {laneLabel(id, live.lanes)}</option>
+								{/each}
+								{#each presetNames as name (name)}
+									<option value={presetScope(name)}>Copy of Preset {name}</option>
+								{/each}
+							</select>
+						</div>
+						<Button
+							disabled={!isOwner || !newPreset || newPresetError !== null}
+							onclick={() => {
+								addPreset(newPreset, startFrom);
+								newPreset = '';
+							}}>New preset</Button
 						>
 					</div>
+					<p class="text-xs text-muted">
+						On a preset tab, ticked fields follow Base and unticked fields are the preset's own.
+					</p>
 					<ul class="grid gap-2 sm:grid-cols-2">
 						{#each config.lane_ids as id (id)}
 							{@const lane = String(id)}
@@ -429,7 +471,29 @@
 				class="rounded-lg border border-line bg-surface p-4"
 			>
 				{#if scopePreset !== null}
-					<div class="mb-4 flex flex-wrap items-center gap-3">
+					<div class="mb-4 flex flex-wrap items-start gap-3">
+						<div class="flex flex-col gap-1">
+							<label for="duplicate-name" class="sr-only">Duplicate as</label>
+							<input
+								id="duplicate-name"
+								type="text"
+								autocomplete="off"
+								placeholder="copy name"
+								class="{input} w-48"
+								disabled={!isOwner}
+								aria-invalid={duplicateError !== null}
+								aria-describedby="duplicate-error"
+								bind:value={duplicateName}
+							/>
+							<span id="duplicate-error" class="text-xs text-loss">{duplicateError ?? ''}</span>
+						</div>
+						<Button
+							disabled={!isOwner || !duplicateName || duplicateError !== null}
+							onclick={() => {
+								if (scopePreset !== null) addPreset(duplicateName, scope);
+								duplicateName = '';
+							}}>Duplicate</Button
+						>
 						<Button
 							variant="danger"
 							disabled={!isOwner || presetUsers.length > 0}
@@ -442,6 +506,68 @@
 								Base or another preset first.</span
 							>
 						{/if}
+					</div>
+				{/if}
+				<details class="mb-4 rounded-md border border-line p-3">
+					<summary class="min-h-11 cursor-pointer content-center text-sm font-medium"
+						>Copy or paste settings</summary
+					>
+					<div class="mt-3 grid gap-4 md:grid-cols-2">
+						<div class="flex flex-col gap-2">
+							<label for="export-config" class="text-sm font-medium"
+								>{scopeLabel(scope)} as text</label
+							>
+							<textarea
+								id="export-config"
+								rows="8"
+								readonly
+								spellcheck="false"
+								class="{input} py-2 font-mono text-sm">{exported}</textarea
+							>
+							<div class="flex items-center gap-2">
+								<Button disabled={!exported} onclick={() => void copyExport()}>Copy</Button>
+								<span class="text-xs text-muted" aria-live="polite">{copied ? 'Copied.' : ''}</span>
+							</div>
+							<p class="text-xs text-muted">
+								{scope === BASE ? 'Every Base setting.' : 'Only what this tab sets itself.'} A proxy is
+								left out: use proxy_ref.
+							</p>
+						</div>
+						<div class="flex flex-col gap-2">
+							<label for="paste-config" class="text-sm font-medium"
+								>Paste into {scopeLabel(scope)}</label
+							>
+							<textarea
+								id="paste-config"
+								rows="8"
+								spellcheck="false"
+								autocomplete="off"
+								class="{input} py-2 font-mono text-sm"
+								placeholder="key=value lines, key: value, JSON, or the output of {ctl} config-show"
+								disabled={pasteLocked}
+								bind:value={pasteText}></textarea>
+							<p class="text-xs text-muted">
+								Fills this tab. Nothing is saved until you Preview and Save. The API key is never
+								taken from the paste.
+							</p>
+							<div>
+								<Button disabled={pasteLocked || !pasteText.trim()} onclick={fillFromPaste}
+									>Fill form</Button
+								>
+							</div>
+						</div>
+					</div>
+				</details>
+				{#if pasted}
+					<div class="mb-4">
+						<Notice>
+							<span class="block">Filled {pasted.filled} fields.</span>
+							{#if pasted.skipped.length}
+								<span class="block"
+									>Not set: {pasted.skipped.map((s) => `${s.key} (${s.reason})`).join(', ')}</span
+								>
+							{/if}
+						</Notice>
 					</div>
 				{/if}
 				<ul class="flex flex-col gap-4">
@@ -543,7 +669,12 @@
 										{/if}
 										<p class="text-xs text-muted">
 											{key.help ?? ''}{#if hint(key)}
-												<span class="block">{hint(key)}</span>{/if}{#if ownerLocked}
+												<span class="block">{hint(key)}</span>{/if}{#if isMissing(key.key)}
+												<span class="block text-loss"
+													>{scope === BASE
+														? 'Enter a value.'
+														: `Enter a value, or tick ${useLabel()}.`}</span
+												>{/if}{#if ownerLocked}
 												<span class="block">{OWNER_ONLY}</span>{/if}
 										</p>
 									</div>
@@ -557,7 +688,7 @@
 			<div class="flex flex-wrap items-center gap-3">
 				<Button
 					variant="primary"
-					disabled={changes.length === 0 || previewing || brokenRules}
+					disabled={changes.length === 0 || previewing || blocked !== null}
 					onclick={() => void runPreview()}
 				>
 					{previewing ? 'Checking...' : 'Preview'}
@@ -572,8 +703,8 @@
 					</Button>
 				{/if}
 				<span class="text-sm text-muted" aria-live="polite">
-					{brokenRules
-						? 'Fix the rules JSON before Preview.'
+					{blocked
+						? blocked
 						: changes.length === 0
 							? 'No changes.'
 							: previewFresh

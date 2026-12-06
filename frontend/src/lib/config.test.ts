@@ -5,6 +5,11 @@ import {
 	costLabel,
 	changesFrom,
 	choiceLabel,
+	copyValues,
+	emptyPresets,
+	exportText,
+	missingValues,
+	presetEdits,
 	current,
 	display,
 	fieldGroups,
@@ -359,5 +364,84 @@ describe('presets', () => {
 		expect(costLabel('restart', scope)).toBe(
 			'Restarts each lane on this preset at its session end'
 		);
+	});
+});
+
+describe('making presets from copies', () => {
+	const WITH_PROXY: ConfigOut = {
+		...CONFIG,
+		keys: [...CONFIG.keys, key({ key: 'proxy', type: 'string', off_allowed: true })],
+		base: { ...CONFIG.base, proxy: 'http://user:secret@host:1' },
+		presets: { gale: { multiplier: 4, recurring: true } },
+		lane_presets: { '3': 'gale' },
+		lanes: { '2': { multiplier: 3 }, '3': { max_loss: 0.5 } }
+	};
+
+	it('copies Base as every lane setting with a value, never the proxy', () => {
+		expect(copyValues(WITH_PROXY, BASE)).toEqual({
+			max_loss: '0.02',
+			multiplier: '2.01',
+			recurring: 'false',
+			streak_delay_win: '3:1.5'
+		});
+	});
+
+	it('copies a lane as what it changes from Base, and a preset as its own values', () => {
+		expect(copyValues(WITH_PROXY, '3')).toEqual({
+			multiplier: '4',
+			recurring: 'true',
+			max_loss: '0.5'
+		});
+		expect(copyValues(WITH_PROXY, '2')).toEqual({ multiplier: '3' });
+		expect(copyValues(WITH_PROXY, presetScope('gale'))).toEqual({
+			multiplier: '4',
+			recurring: 'true'
+		});
+	});
+
+	it('saves a copy of Base as a new preset holding every copied value', () => {
+		const fresh = presetScope('copy');
+		const edits = { [fresh]: presetEdits(WITH_PROXY, fresh, copyValues(WITH_PROXY, BASE)) };
+		expect(changesFrom(WITH_PROXY, edits)).toEqual([
+			{ key: 'max_loss', value: '0.02', preset: 'copy' },
+			{ key: 'multiplier', value: '2.01', preset: 'copy' },
+			{ key: 'recurring', value: 'false', preset: 'copy' },
+			{ key: 'streak_delay_win', value: '3:1.5', preset: 'copy' }
+		]);
+		expect(emptyPresets(edits, { sources: {}, deleted: [] })).toEqual([]);
+	});
+
+	it('exports what a tab sets as key=value lines, without the proxy', () => {
+		const edits = {
+			[BASE]: initialEdits(WITH_PROXY, BASE),
+			'2': initialEdits(WITH_PROXY, '2')
+		};
+		expect(exportText(edits, '2')).toBe('multiplier=3');
+		const base = exportText(edits, BASE);
+		expect(base).toContain('multiplier=2.01');
+		expect(base).not.toContain('secret');
+	});
+
+	it('flags an empty preset and an empty value the bot would refuse', () => {
+		const fresh = presetScope('blank');
+		const edits = { [fresh]: initialEdits(WITH_PROXY, fresh) };
+		expect(emptyPresets(edits, { sources: {}, deleted: [] })).toEqual(['blank']);
+		expect(emptyPresets(edits, { sources: {}, deleted: ['blank'] })).toEqual([]);
+		const own = edits[fresh] ?? {};
+		own['multiplier'] = { value: '', useBase: false };
+		own['max_loss'] = { value: '', useBase: false };
+		expect(missingValues(changesFrom(WITH_PROXY, edits))).toEqual([
+			{ scope: fresh, key: 'multiplier' }
+		]);
+	});
+
+	it('reads a pasted JSON object and YAML-style lines', () => {
+		const json = parsePasted('{"multiplier": 3.5, "recurring": true, "api_key": "x"}', CONFIG.keys);
+		expect(json.values).toEqual({ multiplier: '3.5', recurring: 'true' });
+		expect(json.skipped.map((s) => s.key)).toEqual(['api_key']);
+		expect(parsePasted('multiplier: 2.2\nmax_loss: off', CONFIG.keys).values).toEqual({
+			multiplier: '2.2',
+			max_loss: ''
+		});
 	});
 });
