@@ -49,3 +49,29 @@ Both run against a production build with a simulated socket. Each tick carries e
 | 2026-11-19 | same, 4x throttle | 4x | 59.9 | 16.7 ms | 16.7 ms | 0 |
 
 `make soak` feeds 100 ticks a second, ten times the live rate. It forces a garbage collection and reads the JS heap every minute. A 3-minute trial on 2026-11-19 went from 6.6 MB to 7.5 MB (+12%). That run is too short for the full check, so run the full hour before release and record it here.
+
+## Server CPU: live path and ingest
+
+Two load scripts measure the backend's own CPU at the production rate. Neither is part of the suite.
+
+- `tests/load/live_cpu.py` runs the real consumer, live model, ticker and hub for wolfbet and stake on uvloop against a throwaway Redis, with a second process publishing 59 bets/s over 4 lanes and 5 bets/s on 1 lane, one state per lane per second, and 3 viewers per service whose frames are deflated per socket. Only the measuring process's CPU counts.
+- `tests/load/ingest_cpu.py` runs one tailer per bot file over 2 busy files (59 and 5 bets/s, one commit per bet, WAL) and 4 idle ones, against a stand-in for Timescale that only accepts rows.
+
+```
+docker run -d --name cdtest-redis-bench -p 127.0.0.1:6390:6379 redis:7.4.12-alpine
+cd backend
+uv run python -m tests.load.live_cpu --redis redis://127.0.0.1:6390/0 --seconds 60
+uv run python -m tests.load.ingest_cpu --seconds 60
+```
+
+Measured 2026-12-07 on the 4-core production host (load average about 16), three 60 s rounds each, `main` (1ee02eb) and the `perf/live-cpu` branch alternating:
+
+| Path | main | perf/live-cpu | Change |
+|---|---|---|---|
+| live path, % of a core | 6.7, 6.8, 7.3 | 3.1, 2.9, 3.0 | -57% |
+| live path, CPU per event | 1008 us | 433 us | |
+| XREAD round trips per second | 65 | 16 | |
+| ingest tailer, % of a core | 8.1, 8.0, 7.9 | 2.2, 2.4, 2.1 | -72% |
+| api healthcheck, CPU per check | 542 ms | 25 ms | every 15 s: 3.6% to 0.2% of a core |
+
+On the live host before the change: api 11.5% of a core plus 3.7% for healthcheck processes, ingest 10.2%.

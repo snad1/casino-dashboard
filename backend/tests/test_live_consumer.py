@@ -1,8 +1,10 @@
 """The consumer reads the bot's streams as the dashboard Redis user and reports lost events."""
 
 import asyncio
+import itertools
 import json
 import random
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from typing import Any
@@ -184,6 +186,60 @@ async def test_flaky_redis_is_retried_without_losing_entries(
 
     await _running(consumer, body)
     assert consumer.stats["reconnects"] == 3
+
+
+class TestBatchWindow:
+    """A caught-up read waits out the batch window; a full one (a backlog) does not."""
+
+    class FakeRedis:
+        def __init__(self, replies: list[int]) -> None:
+            self.replies = replies
+            self.calls: list[float] = []
+            self.seq = 0
+
+        async def xrevrange(self, *args: Any, **kwargs: Any) -> Any:
+            return []
+
+        async def xread(self, *args: Any, **kwargs: Any) -> Any:
+            self.calls.append(time.monotonic())
+            entries = []
+            for _ in range(self.replies.pop(0) if self.replies else 0):
+                data = json.dumps(_event("bet", 4242, self.seq)).encode()
+                entries.append((f"1-{self.seq}".encode(), {b"data": data}))
+                self.seq += 1
+            return [(b"wolfbet:bets", entries)] if entries else None
+
+    async def _reads(self, replies: list[int], window: float) -> tuple[FakeRedis, Collector]:
+        sink = Collector(4242)
+        redis = self.FakeRedis(replies)
+        consumer = ServiceConsumer(
+            redis,  # type: ignore[arg-type]
+            WolfBetAdapter(),
+            sink,
+            count=5,
+            batch_window_s=window,
+        )
+        for _ in range(len(replies)):
+            await consumer._read_once()
+        return redis, sink
+
+    @staticmethod
+    def _gaps(calls: list[float]) -> list[float]:
+        return [b - a for a, b in itertools.pairwise(calls)]
+
+    async def test_a_caught_up_read_waits_for_the_window(self) -> None:
+        redis, sink = await self._reads([1, 2, 1], window=0.15)
+        assert all(gap >= 0.14 for gap in self._gaps(redis.calls)), redis.calls
+        assert sink.seqs() == [0, 1, 2, 3]
+
+    async def test_a_full_read_is_followed_at_once(self) -> None:
+        redis, sink = await self._reads([5, 5, 5], window=0.5)
+        assert all(gap < 0.1 for gap in self._gaps(redis.calls)), redis.calls
+        assert sink.seqs() == list(range(15))
+
+    async def test_an_empty_read_does_not_wait_again(self) -> None:
+        redis, _ = await self._reads([0, 0, 0], window=0.5)
+        assert all(gap < 0.1 for gap in self._gaps(redis.calls)), redis.calls
 
 
 class TestGapTracker:

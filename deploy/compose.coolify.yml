@@ -140,7 +140,8 @@ services:
       redis:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2).status == 200 else 1)"]
+      # Bare _socket: urllib's imports cost about 0.5 s of CPU per check (the image has no stdlib .pyc).
+      test: ["CMD", "python", "-I", "-S", "-c", "import _socket,sys; c=_socket.socket(); c.settimeout(2); c.connect(('127.0.0.1',8000)); c.sendall(b'GET /healthz HTTP/1.0\\r\\nHost: 127.0.0.1\\r\\n\\r\\n'); sys.exit(0 if c.recv(12,_socket.MSG_WAITALL)[9:12]==b'200' else 1)"]
       interval: 15s
       timeout: 3s
       retries: 3
