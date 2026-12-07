@@ -1162,7 +1162,7 @@
             "items": {
               "$ref": "#/components/schemas/ConfigChange"
             },
-            "maxItems": 32,
+            "maxItems": 128,
             "minItems": 1,
             "title": "Changes",
             "type": "array"

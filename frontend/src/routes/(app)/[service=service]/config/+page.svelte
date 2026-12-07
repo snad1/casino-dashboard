@@ -7,6 +7,7 @@
 		appliedSince,
 		badgeClass,
 		BASE,
+		CONFIG_CHANGES_MAX,
 		changesFrom,
 		copyValues,
 		emptyPresets,
@@ -140,11 +141,13 @@
 	const blocked = $derived(
 		brokenRules
 			? 'Fix the rules JSON before Preview.'
-			: missing.length
-				? `Enter a value for ${missing.map((m) => `${m.key} on ${scopeLabel(m.scope)}`).join(', ')}, or tick its box to leave it unset.`
-				: unsetPresets.length
-					? `A preset needs at least one setting: untick "Not set in preset" on a field of ${unsetPresets.map((n) => `Preset ${n}`).join(', ')}, or start it from a copy.`
-					: null
+			: changes.length > CONFIG_CHANGES_MAX
+				? `Too many changes for one save (${changes.length} of ${CONFIG_CHANGES_MAX}): save part, then the rest.`
+				: missing.length
+					? `Enter a value for ${missing.map((m) => `${m.key} on ${scopeLabel(m.scope)}`).join(', ')}, or tick its box to leave it unset.`
+					: unsetPresets.length
+						? `A preset needs at least one setting: untick "Not set in preset" on a field of ${unsetPresets.map((n) => `Preset ${n}`).join(', ')}, or start it from a copy.`
+						: null
 	);
 	const exported = $derived(exportText(edits, scope));
 	const pasteLocked = $derived(scopePreset !== null && !isOwner);

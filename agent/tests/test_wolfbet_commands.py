@@ -22,6 +22,7 @@ from agent.files import FileStore
 from agent.protocol import signed_request
 from agent.runner import CommandTimeout, RunResult, run
 from agent.server import DEFAULT_HANDLERS, AgentServer
+from agent.services.common import MAX_CONFIG_PAIRS, ConfigArgs
 from agent.services.wolfbet import (
     COMMANDS,
     WolfBetPaths,
@@ -611,13 +612,24 @@ async def test_config_schema_is_cached_and_update_clears_it() -> None:
 
 
 @pytest.mark.parametrize(
-    "args", [{"pairs": {}}, {"pairs": {"k": 1}}, {}, {"pairs": {f"k{i}": "1" for i in range(33)}}]
+    "args",
+    [
+        {"pairs": {}},
+        {"pairs": {"k": 1}},
+        {},
+        {"pairs": {f"k{i}": "1" for i in range(MAX_CONFIG_PAIRS + 1)}},
+    ],
 )
 async def test_config_args_shape(args: dict[str, Any]) -> None:
     runner = FakeRunner()
     with pytest.raises(InvalidArgs):
         await WolfBetService(PATHS, runner).config_dry_run(args)
     assert runner.calls == []
+
+
+def test_a_whole_preset_fits_in_one_change() -> None:
+    pairs = {f"preset.dicex5.k{i}": "1" for i in range(60)}
+    assert ConfigArgs.model_validate({"pairs": pairs}).pairs == pairs
 
 
 def test_paths_from_env_are_absolute(tmp_path: Path) -> None:

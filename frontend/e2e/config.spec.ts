@@ -795,3 +795,38 @@ test('only the owner copies, duplicates or pastes into a preset', async ({ page 
 	await expect(page.getByLabel('Paste into Preset gale')).toBeDisabled();
 	await expect(page.getByLabel('Preset gale as text')).toHaveValue('multiplier=4');
 });
+
+const manyKeys = (count: number) => ({
+	...WITH_PRESETS,
+	keys: Array.from({ length: count }, (_, i) => key({ key: `field_${i}` })),
+	base: Object.fromEntries(Array.from({ length: count }, (_, i) => [`field_${i}`, i + 1])),
+	lanes: {},
+	presets: {},
+	lane_presets: {}
+});
+
+test('a preset copied with every field previews in one save', async ({ page }) => {
+	const { posts } = await rig(page, ownerMe, {
+		'GET /wolfbet/config': () => ({ status: 200, json: manyKeys(44) })
+	});
+	await page.goto('/wolfbet/config');
+	await page.getByLabel('New preset name').fill('dicex5');
+	await page.getByRole('button', { name: 'New preset' }).click();
+	await page.getByRole('button', { name: 'Preview' }).click();
+	await expect(page.getByRole('region', { name: 'Changes' })).toBeVisible();
+	expect(previewBody(posts)).toHaveLength(44);
+});
+
+test('a save past the cap says so and is not sent', async ({ page }) => {
+	const { posts } = await rig(page, ownerMe, {
+		'GET /wolfbet/config': () => ({ status: 200, json: manyKeys(130) })
+	});
+	await page.goto('/wolfbet/config');
+	await page.getByLabel('New preset name').fill('huge');
+	await page.getByRole('button', { name: 'New preset' }).click();
+	await expect(
+		page.getByText('Too many changes for one save (130 of 128)', { exact: false })
+	).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Preview' })).toBeDisabled();
+	expect(posts).toEqual([]);
+});

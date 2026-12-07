@@ -121,7 +121,7 @@
         "additionalProperties": {
           "type": "string"
         },
-        "maxProperties": 32,
+        "maxProperties": 128,
         "minProperties": 1,
         "title": "Pairs",
         "type": "object"
