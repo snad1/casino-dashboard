@@ -37,7 +37,7 @@ from agent.validators import (
 
 Runner = Callable[..., Awaitable[RunResult]]
 Handler = Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]
-MAX_CONFIG_PAIRS = 32
+MAX_CONFIG_PAIRS = 128
 
 
 @dataclass(frozen=True)

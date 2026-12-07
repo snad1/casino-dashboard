@@ -16,7 +16,7 @@ from app.adapters.base import ControlAction
 from app.auth.permissions import Perm
 
 LANE_ID_MAX = 99
-MAX_CONFIG_PAIRS = 32
+MAX_CONFIG_PAIRS = 128
 _BRANCH = re.compile(r"[A-Za-z0-9._/-]{1,100}")
 _NAME = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 _LANE_NAME = re.compile(r"[A-Za-z0-9_]([A-Za-z0-9 _-]{0,30}[A-Za-z0-9_-])?")

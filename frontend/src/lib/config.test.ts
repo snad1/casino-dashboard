@@ -1,8 +1,10 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
 	appliedSince,
 	BASE,
 	costLabel,
+	CONFIG_CHANGES_MAX,
 	changesFrom,
 	choiceLabel,
 	copyValues,
@@ -443,5 +445,14 @@ describe('making presets from copies', () => {
 			multiplier: '2.2',
 			max_loss: ''
 		});
+	});
+});
+
+describe('the save size cap', () => {
+	it('matches the cap the api enforces', () => {
+		const spec = JSON.parse(readFileSync('../contracts/openapi.json', 'utf8'));
+		expect(spec.components.schemas.ConfigChanges.properties.changes.maxItems).toBe(
+			CONFIG_CHANGES_MAX
+		);
 	});
 });

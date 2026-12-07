@@ -9,7 +9,12 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from app.adapters.wolfbet.control import ConfigChanges, config_pairs, owner_keys
+from app.adapters.wolfbet.control import (
+    MAX_CONFIG_PAIRS,
+    ConfigChanges,
+    config_pairs,
+    owner_keys,
+)
 from app.auth.models import Role
 from tests.fake_agent import FakeAgent, ok
 from tests.test_config_api import DIFF, SCHEMA, SHOW, _healthy, _preview
@@ -101,6 +106,21 @@ def test_the_owner_saves_presets(signed_in_as: Any, fake_agent: FakeAgent) -> No
     ]
     assert _save(client, changes).status_code == 200
     assert fake_agent.cmds() == ["wolfbet.config_set"]
+
+
+def test_a_whole_preset_saves_in_one_go(signed_in_as: Any, fake_agent: FakeAgent) -> None:
+    client = signed_in_as(Role.OWNER)
+    changes: list[dict[str, Any]] = [
+        {"key": f"key_{i}", "value": "1", "preset": "dicex5"} for i in range(44)
+    ]
+    assert _save(client, changes).status_code == 200
+    assert fake_agent.cmds() == ["wolfbet.config_set"]
+
+
+def test_a_save_past_the_cap_is_refused() -> None:
+    too_many = [{"key": f"key_{i}", "value": "1"} for i in range(MAX_CONFIG_PAIRS + 1)]
+    with pytest.raises(ValidationError):
+        _body(*too_many)
 
 
 def test_the_page_gets_presets_and_lane_presets_without_unknown_keys(

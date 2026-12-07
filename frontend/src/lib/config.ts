@@ -27,6 +27,8 @@ export interface PresetPlan {
 	sources: Record<string, string>;
 	deleted: string[];
 }
+/** The most changes one save may carry: the api's `ConfigChanges.changes` maxItems. */
+export const CONFIG_CHANGES_MAX = 128;
 export const LANE_SPLIT = 'lane_split';
 export const RELOAD_WAIT_MS = 10_000;
 
