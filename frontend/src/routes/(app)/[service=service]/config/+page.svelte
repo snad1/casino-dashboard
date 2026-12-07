@@ -1,6 +1,6 @@
 <script lang="ts">
 	import Skeleton from '#ui/Skeleton';
-	import { onDestroy } from 'svelte';
+	import { onDestroy, tick } from 'svelte';
 	import { page } from '$app/state';
 	import { ApiError, unwrap } from '#lib/api/client';
 	import {
@@ -100,18 +100,22 @@
 					: null;
 	const newPresetError = $derived(nameError(newPreset));
 	const duplicateError = $derived(nameError(duplicateName));
-	const scopes = $derived(
-		config ? [BASE, ...tabsOf(config), ...presetNames.map(presetScope)] : [BASE]
-	);
+	const laneTabs = $derived(config ? [BASE, ...tabsOf(config)] : [BASE]);
 	const scopePreset = $derived(presetOf(scope));
-	/** The lanes that run from the preset on screen, as the form has them now. */
-	const presetUsers = $derived(
-		scopePreset === null
-			? []
-			: Object.entries(plan.sources)
-					.filter(([, source]) => source === scopePreset)
-					.map(([lane]) => Number(lane))
-	);
+	/** The lanes that run from a preset, as the form has them now. */
+	const usersOf = (name: string) =>
+		Object.entries(plan.sources)
+			.filter(([, source]) => source === name)
+			.map(([lane]) => Number(lane));
+	const presetUsers = $derived(scopePreset === null ? [] : usersOf(scopePreset));
+	let panel = $state<HTMLElement>();
+
+	async function editPreset(name: string) {
+		scope = presetScope(name);
+		await tick();
+		panel?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+		panel?.focus({ preventScroll: true });
+	}
 	const keys = $derived.by(() => {
 		if (!config) return [];
 		const fields = config.keys.filter((k) => scope === BASE || k.lane_overridable);
@@ -428,6 +432,29 @@
 							}}>New preset</Button
 						>
 					</div>
+					{#if presetNames.length}
+						<ul
+							class="flex flex-col divide-y divide-line rounded-md border border-line"
+							aria-label="Saved presets"
+						>
+							{#each presetNames as name (name)}
+								{@const users = usersOf(name)}
+								<li class="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+									<span class="flex flex-col">
+										<span class="text-sm font-medium">Preset {name}</span>
+										<span class="text-xs text-muted"
+											>{users.length
+												? `Used by ${users.map((n) => laneLabel(n, live.lanes)).join(', ')}`
+												: 'No lane uses it'}</span
+										>
+									</span>
+									<Button onclick={() => editPreset(name)}
+										>Edit<span class="sr-only"> Preset {name}</span></Button
+									>
+								</li>
+							{/each}
+						</ul>
+					{/if}
 					<p class="text-xs text-muted">
 						On a preset tab, ticked fields follow Base and unticked fields are the preset's own.
 					</p>
@@ -455,20 +482,34 @@
 				</section>
 			{/if}
 
-			<div role="tablist" aria-label="Config scope" class="flex flex-wrap gap-2">
-				{#each scopes as s (s)}
-					<button
-						type="button"
-						role="tab"
-						aria-selected={scope === s}
-						onclick={() => (scope = s)}
-						class="min-h-11 rounded-md border border-line-strong px-4 text-sm aria-selected:bg-raised aria-selected:font-semibold"
-						>{scopeLabel(s)}</button
-					>
-				{/each}
+			{#snippet tab(s: Scope)}
+				<button
+					type="button"
+					role="tab"
+					aria-selected={scope === s}
+					onclick={() => (scope = s)}
+					class="min-h-11 rounded-md border border-line-strong px-4 text-sm aria-selected:bg-raised aria-selected:font-semibold"
+					>{scopeLabel(s)}</button
+				>
+			{/snippet}
+			{#snippet tabGroup(id: string, label: string, list: Scope[])}
+				<div class="flex flex-wrap items-center gap-2">
+					<span {id} class="w-20 text-xs font-medium text-muted">{label}</span>
+					<div role="tablist" aria-labelledby={id} class="flex flex-wrap gap-2">
+						{#each list as s (s)}{@render tab(s)}{/each}
+					</div>
+				</div>
+			{/snippet}
+			<div class="flex flex-col gap-2">
+				{@render tabGroup('lane-tabs', 'Base and lanes', laneTabs)}
+				{#if presetNames.length}
+					{@render tabGroup('preset-tabs', 'Presets', presetNames.map(presetScope))}
+				{/if}
 			</div>
 
 			<div
+				bind:this={panel}
+				tabindex="-1"
 				role="tabpanel"
 				aria-label="{scopeLabel(scope)} settings"
 				class="rounded-lg border border-line bg-surface p-4"
