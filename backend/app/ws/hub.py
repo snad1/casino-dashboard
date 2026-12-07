@@ -216,7 +216,7 @@ class Hub:
             if part is None or model is None:
                 continue
             if topic.user not in current:
-                current[topic.user] = model.snapshot()[0]
+                current[topic.user] = model.sent_lanes()
             message = self._tick_message(topic, part, current[topic.user])
             if message is None:
                 continue

@@ -16,6 +16,7 @@ event disagrees with what the bets added up to, the state wins and the mismatch 
 """
 
 import asyncio
+import bisect
 import math
 import time
 from collections import deque
@@ -143,6 +144,8 @@ class Lane:
     last_event_ts_ms: int | None = None
     last_seen: float | None = None
     latencies: deque[float] = field(default_factory=lambda: deque(maxlen=LATENCY_WINDOW))
+    latencies_sorted: list[float] = field(default_factory=list)
+    latency_nans: int = 0
     recent_bets: deque[float] = field(default_factory=deque)
     bets_since_tick: int = 0
     candle: Candle | None = None
@@ -156,6 +159,30 @@ class Lane:
         self.wagered = self.profit = 0.0
         self.current_streak = self.max_win_streak = self.max_loss_streak = 0
         self.stopped = False
+
+    def add_latency(self, api_ms: float) -> None:
+        """Keep the last `LATENCY_WINDOW` latencies, and the same values in sorted order, so
+        a tick reads its percentiles without sorting the window again.
+
+        Equal values stay in arrival order and the oldest of them leaves first, so the list
+        always equals `sorted(latencies)`. NaN has no order; while one is in the window it is
+        counted instead and the tick sorts the window as before.
+        """
+        if len(self.latencies) == self.latencies.maxlen:
+            oldest = self.latencies[0]
+            if math.isnan(oldest):
+                self.latency_nans -= 1
+            else:
+                del self.latencies_sorted[bisect.bisect_left(self.latencies_sorted, oldest)]
+        self.latencies.append(api_ms)
+        if math.isnan(api_ms):
+            self.latency_nans += 1
+        else:
+            bisect.insort(self.latencies_sorted, api_ms)
+        self.latency_dirty = True
+
+    def sorted_latencies(self) -> list[float]:
+        return sorted(self.latencies) if self.latency_nans else self.latencies_sorted
 
 
 @dataclass(frozen=True)
@@ -293,8 +320,7 @@ class Aggregator:
             lane.losses += 1
             lane.current_streak = min(lane.current_streak, 0) - 1
             lane.max_loss_streak = max(lane.max_loss_streak, abs(lane.current_streak))
-        lane.latencies.append(bet.api_ms)
-        lane.latency_dirty = True
+        lane.add_latency(bet.api_ms)
         lane.recent_bets.append(now)
         lane.bets_since_tick += 1
         second = event.ts_ms // 1000
@@ -442,7 +468,7 @@ class Aggregator:
             lane.bps_ewma = EWMA_ALPHA * rate + (1 - EWMA_ALPHA) * lane.bps_ewma
         lane.bets_since_tick = 0
         if lane.latency_dirty and lane.latencies:
-            ordered = sorted(lane.latencies)
+            ordered = lane.sorted_latencies()
             lane.latency_p50 = _percentile(ordered, 0.50)
             lane.latency_p99 = _percentile(ordered, 0.99)
             lane.latency_dirty = False
@@ -517,6 +543,10 @@ class Aggregator:
     def snapshot(self) -> tuple[dict[int, dict[str, Any]], list[dict[str, Any]]]:
         """Every lane as of the last tick, and the tape; what a new subscriber starts from."""
         return {lane: dict(fields) for lane, fields in self._sent.items()}, list(self._tape)
+
+    def sent_lanes(self) -> dict[int, dict[str, Any]]:
+        """Every lane as of the last tick, not copied: for a caller that only reads it."""
+        return self._sent
 
 
 class TickTimer:

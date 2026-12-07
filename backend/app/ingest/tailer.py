@@ -49,6 +49,8 @@ USER_DIR = re.compile(r"[1-9][0-9]{0,18}")
 DISCOVER_SECONDS = 60.0
 RESCAN_SECONDS = 30.0
 MISSING_LOG_SECONDS = 300.0
+SETTLE_NS = 200_000_000
+LIVE_RECHECK_SECONDS = 30.0
 
 BET_COLUMNS = (
     "service",
@@ -128,6 +130,57 @@ class Source:
     open_sessions: set[int] = field(default_factory=set)
     sessions_primed: bool = False
     last_session_sync: float = 0.0
+    has_lane: bool = False
+
+
+# Whether `sessions` has a lane column, the batch, and the newest bet's id and time.
+_BetsRead = tuple[bool, list[tuple[Any, ...]], int | None, str | None]
+
+
+@dataclass(frozen=True)
+class _FileState:
+    """What `stat` says about a database file and its `-wal`, and when it was asked.
+
+    A write moves the file's or the `-wal`'s size or mtime, but mtimes come from a coarse
+    clock: a write landing within a few milliseconds of a stat can keep the old mtime and,
+    when it overwrites WAL frames in place, the old size. So an equal state only counts as
+    unchanged when its newest mtime was already `SETTLE_NS` old when it was taken; any later
+    write then carries a newer mtime. A replaced file has another inode. As a backstop the
+    file is read anyway once `LIVE_RECHECK_SECONDS` have passed.
+    """
+
+    files: tuple[int, ...]
+    newest_mtime_ns: int
+    taken_ns: int
+    taken_monotonic: float
+
+    @classmethod
+    def of(cls, path: Path) -> "_FileState | None":
+        try:
+            info = path.stat()
+        except OSError:
+            return None
+        files: tuple[int, ...] = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
+        newest = info.st_mtime_ns
+        try:
+            wal = path.with_name(path.name + "-wal").stat()
+        except FileNotFoundError:
+            files += (-1, -1)
+        except OSError:
+            return None
+        else:
+            files += (wal.st_size, wal.st_mtime_ns)
+            newest = max(newest, wal.st_mtime_ns)
+        return cls(files, newest, time.time_ns(), time.monotonic())
+
+    def settled_same(self, previous: "_FileState | None", now: float) -> bool:
+        """True when nothing can have been written since `previous` was taken."""
+        return (
+            previous is not None
+            and self.files == previous.files
+            and previous.newest_mtime_ns <= previous.taken_ns - SETTLE_NS
+            and now - previous.taken_monotonic < LIVE_RECHECK_SECONDS
+        )
 
 
 def _float(value: Any) -> float | None:
@@ -171,6 +224,7 @@ class Tailer:
         self._rescanned_at: float | None = None
         self._finished: set[Path] = set()
         self._missing_logged_at: float | None = None
+        self._live_state: _FileState | None = None
 
     async def prepare(self) -> None:
         """Session setup for this connection: history may lag a crash by a moment, never the
@@ -184,19 +238,16 @@ class Tailer:
     async def step(self) -> bool:
         """Copy one batch from the live database, or else from the oldest archive.
 
-        Returns True while there is more to copy, False when everything is caught up.
+        Returns True while there is more to copy, False when everything is caught up. A live
+        file whose state has not moved since it was last read to the end is not opened again
+        (see `_FileState`), so an idle bot's file costs two stat calls per poll.
         """
-        busy = False
-        live = await self._live_source()
-        if live is not None:
-            try:
-                busy = await self._copy_bets(live)
-                if time.monotonic() - live.last_session_sync >= SESSION_SYNC_SECONDS:
-                    await self._sync_sessions(live)
-            except SourceUnavailable as error:
-                logger.info("live database read skipped: %s", error)
+        state = _FileState.of(self.data_dir / self.live_name)
+        if state is not None and state.settled_same(self._live_state, time.monotonic()):
+            busy = False
         else:
-            await self._while_live_missing()
+            busy, clean = await self._step_live()
+            self._live_state = state if clean and not busy else None
         if not busy and self.archives:
             archive = self.archives[0]
             if not await self._copy_bets(archive):
@@ -205,6 +256,46 @@ class Tailer:
                 self.archives.pop(0)
             busy = True
         return busy
+
+    async def _step_live(self) -> tuple[bool, bool]:
+        """One batch from the live database: whether more is waiting, and whether the file was
+        read to the end without trouble (only then may an unchanged state skip the next one)."""
+        live = self.live
+        found = await self._read_known_live(live) if live is not None else None
+        if live is None or found is None:
+            live = await self._live_source()
+            if live is None:
+                await self._while_live_missing()
+                return False, False
+        try:
+            busy = await (
+                self._store_bets(live, found) if found is not None else self._copy_bets(live)
+            )
+            if time.monotonic() - live.last_session_sync >= SESSION_SYNC_SECONDS:
+                await self._sync_sessions(live)
+        except SourceUnavailable as error:
+            logger.info("live database read skipped: %s", error)
+            return False, False
+        return busy, True
+
+    async def _read_known_live(self, live: Source) -> _BetsRead | None:
+        """Check the epoch and read the next bets in one read of the file being copied.
+
+        None when the file now holds another epoch, has none, or cannot be read: the full
+        path through `_live_source` then decides, exactly as it would have on its own.
+        """
+        query = self._bets_query(live)
+
+        def probe_and_read(connection: sqlite3.Connection) -> tuple[Any, _BetsRead]:
+            return _probe_epoch(connection, live.path), query(connection)
+
+        try:
+            found, bets = await self._read(live, probe_and_read)
+        except SourceUnavailable:
+            return None
+        if found is None or Epoch(found[0], self._aware(found[1])) != live.epoch:
+            return None
+        return bets
 
     async def run(self, stop: asyncio.Event, idle_seconds: float = 0.25) -> None:
         """Step until stop is set, sleeping briefly whenever everything is caught up."""
@@ -332,9 +423,22 @@ class Tailer:
         source.open_sessions = {row["src_id"] for row in rows}
 
     async def _copy_bets(self, source: Source) -> bool:
-        rows, newest_id, newest_ts = await self._read(
-            source, lambda c: _read_bets(c, source.watermark, self.bet_columns)
-        )
+        return await self._store_bets(source, await self._read(source, self._bets_query(source)))
+
+    def _bets_query(self, source: Source) -> Callable[[sqlite3.Connection], _BetsRead]:
+        """The next batch after the watermark. Whether `sessions` has a lane column is asked
+        until the answer is yes; a column the bot added never goes away within one file."""
+        watermark, lane_known = source.watermark, source.has_lane
+
+        def query(connection: sqlite3.Connection) -> _BetsRead:
+            has_lane = lane_known or _has_lane(connection)
+            return has_lane, *_read_bets(connection, watermark, self.bet_columns, has_lane)
+
+        return query
+
+    async def _store_bets(self, source: Source, found: _BetsRead) -> bool:
+        has_lane, rows, newest_id, newest_ts = found
+        source.has_lane = source.has_lane or has_lane
         if rows:
             records = [self._bet_record(source, row) for row in rows]
             async with self.db.transaction():
@@ -609,12 +713,20 @@ def _probe_epoch(connection: sqlite3.Connection, path: Path) -> tuple[int, str] 
     return path.stat().st_ino, first
 
 
+def _has_lane(connection: sqlite3.Connection) -> bool:
+    """A database the bot has not opened since lanes came has no sessions.lane: lane 1."""
+    return any(row[1] == "lane" for row in connection.execute("PRAGMA table_info(sessions)"))
+
+
 def _read_bets(
-    connection: sqlite3.Connection, after_id: int, columns: registry.BetColumns
+    connection: sqlite3.Connection,
+    after_id: int,
+    columns: registry.BetColumns,
+    has_lane: bool | None = None,
 ) -> tuple[list[tuple[Any, ...]], int | None, str | None]:
-    # A database the bot has not opened since lanes came has no sessions.lane: lane 1.
-    present = {row[1] for row in connection.execute("PRAGMA table_info(sessions)")}
-    lane = "coalesce(s.lane, 1)" if "lane" in present else "1"
+    if has_lane is None:
+        has_lane = _has_lane(connection)
+    lane = "coalesce(s.lane, 1)" if has_lane else "1"
     rows = connection.execute(
         f"SELECT b.id, b.timestamp, b.session_id, {lane}, b.amount,"  # noqa: S608  # nosec B608: fixed column names and registry constants, never request data
         f" {columns.multiplier}, {columns.rule}, {columns.bet_value},"

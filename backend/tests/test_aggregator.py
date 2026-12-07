@@ -1,13 +1,17 @@
 """The live model matches the bot's own numbers and ticks report only what changed."""
 
 import asyncio
+import math
 import random
 import statistics
+import struct
 import time
 from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from app.adapters.base import Event
 from app.adapters.cryptogames.events import (
@@ -28,7 +32,14 @@ from app.adapters.shuffle.events import (
 )
 from app.adapters.stake.events import StakeBetEvent, StakeLifecycleEvent, StakeStateEvent
 from app.adapters.wolfbet.events import BetEvent, LifecycleEvent, StateEvent
-from app.live.aggregator import STALE_AFTER_S, TAPE_SIZE, Aggregator, Tick, run_ticker
+from app.live.aggregator import (
+    LATENCY_WINDOW,
+    STALE_AFTER_S,
+    TAPE_SIZE,
+    Aggregator,
+    Tick,
+    run_ticker,
+)
 from app.live.consumer import Gap
 
 
@@ -243,6 +254,42 @@ class TestFormulas:
             aggregator.apply(bet(seq=seq, api_ms=float(ms)))
         diff = aggregator.tick().snapshot_diff[1]
         assert (diff["api_ms_p50"], diff["api_ms_p99"]) == (50.0, 99.0)
+
+    @settings(max_examples=60, deadline=None)
+    @given(
+        values=st.lists(
+            st.one_of(
+                st.sampled_from([0.0, -0.0, 1.0, 40.0, math.inf]),
+                st.floats(allow_nan=True, width=16),
+            ),
+            min_size=1,
+            max_size=2600,
+        ),
+        tick_every=st.integers(1, 700),
+    )
+    def test_kept_order_matches_sorting_the_window_each_tick(
+        self, values: list[float], tick_every: int
+    ) -> None:
+        """The sorted copy kept per bet gives the same percentiles, to the bit, as sorting
+        the last LATENCY_WINDOW values at every tick, NaN and -0.0 included."""
+        clock = Clock()
+        aggregator = Aggregator("wolfbet", clock=clock)
+        for seq, ms in enumerate(values):
+            aggregator.apply(bet(seq=seq, api_ms=ms))
+            if seq % tick_every == 0 or seq == len(values) - 1:
+                clock.now += 0.2
+                aggregator.tick()
+                lane = aggregator.lanes[1]
+                ordered = sorted(lane.latencies)
+                expected = (
+                    ordered[max(0, math.ceil(0.5 * len(ordered)) - 1)],
+                    ordered[max(0, math.ceil(0.99 * len(ordered)) - 1)],
+                )
+                assert len(lane.latencies) == min(len(values[: seq + 1]), LATENCY_WINDOW)
+                got = (lane.latency_p50, lane.latency_p99)
+                assert [struct.pack("<d", v) for v in got] == [
+                    struct.pack("<d", v) for v in expected
+                ]
 
 
 class TestReconcile:

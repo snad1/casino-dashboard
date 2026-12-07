@@ -8,6 +8,12 @@ an earlier one from another stream; a missing seq counts as lost only after `GAP
 A bot that counts per user (the event's `scope`) has three streams per user. The `discover`
 callback names them and is asked again every `DISCOVER_EVERY_S`; a stream found after the
 start is read from its beginning, so a new user's first events are not skipped.
+
+A blocking `XREAD` returns as soon as one entry lands, so a bot betting 60 times a second
+would cost 60 round trips a second. Once caught up, the next read waits until
+`BATCH_WINDOW_S` has passed since the last one started, and takes what arrived meanwhile in
+one reply. Browsers only see ticks (every 0.2 s by default), so the wait does not delay them
+by more than half a tick.
 """
 
 import asyncio
@@ -28,6 +34,7 @@ GAP_GRACE_S = 2.0
 BACKOFF_MIN_S = 0.5
 BACKOFF_MAX_S = 30.0
 DISCOVER_EVERY_S = 60.0
+BATCH_WINDOW_S = 0.1
 
 log = structlog.get_logger("app.live.consumer")
 # The client speaks RESP2 (redis-py's default): an entry is (id, {field: value}) in bytes.
@@ -119,6 +126,7 @@ class ServiceConsumer:
         backoff_max_s: float = BACKOFF_MAX_S,
         discover: Discover | None = None,
         discover_every_s: float = DISCOVER_EVERY_S,
+        batch_window_s: float = BATCH_WINDOW_S,
     ) -> None:
         self.redis = redis
         self.adapter = adapter
@@ -135,6 +143,7 @@ class ServiceConsumer:
         self.lag_ms: float | None = None
         self.discover = discover
         self.discover_every_s = discover_every_s
+        self.batch_window_s = batch_window_s
         self._discovered_at = 0.0
         self._started = False
 
@@ -179,18 +188,29 @@ class ServiceConsumer:
             await asyncio.sleep(self.block_ms / 1000)
             return
         streams: dict[KeyT, StreamIdT] = {key: value for key, value in self.last_ids.items()}
+        started = time.monotonic()
         reply = cast(
             list[tuple[bytes, list[_Entry]]] | None,
             await self.redis.xread(streams, count=self.count, block=self.block_ms),
         )
+        caught_up = True
         for stream, entries in reply or []:
             name = stream.decode()
+            caught_up = caught_up and len(entries) < self.count
             for entry_id, fields in entries:
                 self.last_ids[name] = entry_id.decode()
                 await self._handle(fields.get(b"data"))
         for gap in self.gaps.overdue(time.monotonic()):
             self.stats["gaps"] += 1
             await self.sink(gap)
+        if reply and caught_up:
+            await self._batch_wait(started)
+
+    async def _batch_wait(self, started: float) -> None:
+        """Let entries gather until `batch_window_s` after the read that just returned."""
+        remaining = self.batch_window_s - (time.monotonic() - started)
+        if remaining > 0:
+            await asyncio.sleep(remaining)
 
     async def _handle(self, raw: bytes | None) -> None:
         if raw is None:
