@@ -653,7 +653,7 @@ test('a preset a lane still uses cannot be deleted', async ({ page }) => {
 	await page.getByRole('tab', { name: 'Preset gale' }).click();
 	const remove = page.getByRole('button', { name: 'Delete preset' });
 	await expect(remove).toBeDisabled();
-	await expect(page.getByText('Used by Lane 2')).toBeVisible();
+	await expect(page.getByRole('tabpanel').getByText('Used by Lane 2')).toBeVisible();
 
 	await page.getByLabel('Lane 2', { exact: true }).selectOption({ label: 'Base' });
 	await page.getByRole('tab', { name: 'Preset gale' }).click();
@@ -666,6 +666,36 @@ test('a preset a lane still uses cannot be deleted', async ({ page }) => {
 			{ key: 'preset', value: 'delete', preset: 'gale' }
 		]
 	});
+});
+
+test('saved presets are listed with their lanes and Edit opens one to change', async ({ page }) => {
+	const { posts } = await rig(page, ownerMe, {
+		'GET /wolfbet/config': () => ({ status: 200, json: WITH_PRESETS }),
+		'POST /wolfbet/config/preview': () => ({
+			status: 200,
+			json: {
+				base: [],
+				lanes: {},
+				presets: { gale: [row('multiplier', 4, 6, 'restart')] },
+				warnings: []
+			}
+		})
+	});
+	await page.goto('/wolfbet/config');
+	const saved = page.getByRole('list', { name: 'Saved presets' });
+	await expect(saved.getByRole('listitem')).toHaveText(/Preset gale\s*Used by Lane 2/);
+	await expect(page.getByRole('tablist', { name: 'Presets' }).getByRole('tab')).toHaveText(
+		'Preset gale'
+	);
+	await saved.getByRole('button', { name: 'Edit Preset gale' }).click();
+	await expect(page.getByRole('tab', { name: 'Preset gale' })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
+	await expect(page.getByRole('tabpanel')).toBeFocused();
+	await page.getByLabel('multiplier').fill('6');
+	await page.getByRole('button', { name: 'Preview' }).click();
+	expect(posts[0]?.body).toEqual({ changes: [{ key: 'multiplier', value: '6', preset: 'gale' }] });
 });
 
 test('only the owner changes presets and which preset a lane runs from', async ({ page }) => {
