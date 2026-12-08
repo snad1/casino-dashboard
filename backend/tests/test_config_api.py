@@ -82,7 +82,7 @@ def test_writers_get_the_schema_and_saved_values_without_secrets(
     assert stop in rules["rule_options"]["actions"]
     assert body["lane_count"] == 3
     assert body["lane_ids"] == [1, 5, 7]
-    assert body["override_lanes"] == {"min": 2, "max": 10}
+    assert body["override_lanes"] == {"min": 1, "max": 10}
     assert body["split_choices"] == ["none", "budget", "bet", "both"]
     assert body["lane_split"] == "budget"
     assert body["base"] == {"max_loss": 0.02, "multiplier": 2.01, "proxy": None}
@@ -214,9 +214,9 @@ def test_an_agent_failure_is_a_generic_502(signed_in_as: Any, fake_agent: FakeAg
 def test_bad_changes_are_refused_before_the_agent(signed_in_as: Any, fake_agent: FakeAgent) -> None:
     client = signed_in_as(Role.OPERATOR)
     duplicate = {"changes": [CHANGES["changes"][0], CHANGES["changes"][0]]}
-    base_lane = {"changes": [{"key": "multiplier", "value": "3", "lane": 1}]}
+    no_lane = {"changes": [{"key": "multiplier", "value": "3", "lane": 0}]}
     assert _preview(client, duplicate).status_code == 422
-    assert _preview(client, base_lane).status_code == 422
+    assert _preview(client, no_lane).status_code == 422
     assert _preview(client, {"changes": [], "pairs": {}}).status_code == 422
     long_value = {"changes": [{"key": "max_loss", "value": "1" * 201, "lane": None}]}
     assert _preview(client, long_value).status_code == 422

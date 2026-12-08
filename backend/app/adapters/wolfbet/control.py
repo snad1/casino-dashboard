@@ -187,8 +187,6 @@ class ConfigChange(Args):
             raise ValueError("preset applies to a lane or names the preset to delete")
         if self.key == PRESET_KEY and self.preset is not None and self.value != "delete":
             raise ValueError("a whole preset can only be deleted")
-        if self.lane == 1 and self.key != PRESET_KEY:
-            raise ValueError("lane 1 runs from Base or a preset; it has no overrides")
         return self
 
 

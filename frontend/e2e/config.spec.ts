@@ -645,6 +645,37 @@ test('a lane on a preset reads its values and falls back to the preset', async (
 	await expect(page.getByLabel('max_loss')).toHaveValue('0.02');
 });
 
+test('lane 1 has its own tab with values on top of its preset', async ({ page }) => {
+	const laneOne = {
+		...WITH_PRESETS,
+		override_lanes: { min: 1, max: 10 },
+		lane_presets: { '1': 'gale' },
+		lanes: { '1': { max_loss: 0.5 } }
+	};
+	const { posts } = await rig(page, ownerMe, {
+		'GET /wolfbet/config': () => ({ status: 200, json: laneOne })
+	});
+	await page.goto('/wolfbet/config');
+	await page.getByRole('tab', { name: 'Lane 1', exact: true }).click();
+	const multiplier = page.getByRole('listitem').filter({ has: page.getByLabel('multiplier') });
+	await expect(multiplier.getByLabel('Use preset')).toBeChecked();
+	await expect(page.getByLabel('multiplier')).toHaveValue('4');
+	await multiplier.getByLabel('Use preset').uncheck();
+	await page.getByLabel('multiplier').fill('6');
+	const maxLoss = page.getByRole('listitem').filter({ has: page.getByLabel('max_loss') });
+	await expect(page.getByLabel('max_loss')).toHaveValue('0.5');
+	await maxLoss.getByLabel('Use preset').check();
+	await page.getByRole('button', { name: 'Preview' }).click();
+	await expect
+		.poll(() => posts[0]?.body)
+		.toEqual({
+			changes: [
+				{ key: 'max_loss', value: 'default', lane: 1 },
+				{ key: 'multiplier', value: '6', lane: 1 }
+			]
+		});
+});
+
 test('a preset a lane still uses cannot be deleted', async ({ page }) => {
 	const { posts } = await rig(page, ownerMe, {
 		'GET /wolfbet/config': () => ({ status: 200, json: WITH_PRESETS })

@@ -512,7 +512,7 @@ def test_a_service_without_controls_has_no_menu(signed_in_as: Any) -> None:
     "changes",
     [
         [{"key": "max_loss", "value": "1", "lane": None}] * 2,
-        [{"key": "multiplier", "value": "3", "lane": 1}],
+        [{"key": "multiplier", "value": "3", "lane": 0}],
         [{"key": "Max-Loss", "value": "1", "lane": None}],
         [{"key": "max_loss", "value": "1\nlane2.x=1", "lane": None}],
         [{"key": "max_loss", "value": "1", "lane": None, "extra": True}],

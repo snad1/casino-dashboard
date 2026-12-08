@@ -35,6 +35,7 @@ def test_preset_changes_become_preset_pairs() -> None:
         {"key": "preset", "value": "dice-2gale", "lane": 1},
         {"key": "preset", "value": "default", "lane": 12},
         {"key": "max_wins", "value": "3", "lane": 8},
+        {"key": "base_bet", "value": "0.00000258", "lane": 1},
     )
     assert config_pairs(body)["pairs"] == {
         "preset.dice-2gale.base_bet": "0.00000002",
@@ -43,13 +44,14 @@ def test_preset_changes_become_preset_pairs() -> None:
         "lane1.preset": "dice-2gale",
         "lane12.preset": "default",
         "lane8.max_wins": "3",
+        "lane1.base_bet": "0.00000258",
     }
 
 
 @pytest.mark.parametrize(
     "change",
     [
-        {"key": "max_wins", "value": "3", "lane": 1},
+        {"key": "max_wins", "value": "3", "lane": 0},
         {"key": "max_wins", "value": "3", "lane": 2, "preset": "x"},
         {"key": "preset", "value": "x"},
         {"key": "preset", "value": "keep", "preset": "x"},

@@ -510,7 +510,7 @@ def test_config_pairs_accepted(key: str, value: str, item: str) -> None:
         ("events_url", "redis://"),
         ("lanes", "11"),
         ("lane_split", "half"),
-        ("lane1.multiplier", "3"),
+        ("lane0.multiplier", "3"),
         ("lane11.maxloss", "1"),
         ("lane2.proxy", "http://h"),
         ("lanex.maxloss", "1"),

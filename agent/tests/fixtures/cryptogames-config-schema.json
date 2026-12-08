@@ -512,7 +512,7 @@
             ]
         },
         "override_lanes": {
-            "min": 2,
+            "min": 1,
             "max": 99
         },
         "unset_values": [
