@@ -37,9 +37,11 @@ class SharedMetrics:
         self._data: dict[str, Any] | None = None
         self._error: AgentError | None = None
 
-    async def call(self, cmd: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
+    async def call(
+        self, cmd: str, args: dict[str, Any] | None = None, *, limit_s: float | None = None
+    ) -> dict[str, Any]:
         if cmd != "metrics":
-            return await self.agent.call(cmd, args)
+            return await self.agent.call(cmd, args, limit_s=limit_s)
         async with self._lock:
             now = self.clock()
             if self._at is None or now - self._at >= self.max_age_s:

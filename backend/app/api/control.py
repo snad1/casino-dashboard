@@ -72,7 +72,7 @@ RUNNING_LOOKBACK = timedelta(hours=1)
 RUNNING_CHECKS = 5
 KEY_PATTERN = r"^[A-Za-z0-9_-]{16,128}$"
 JOB_ID_PATTERN = r"^[0-9a-f]{32}$"
-BUSY = "Another control action is running. Try again when it finishes."
+BUSY = "The bot host is busy or overloaded. Try again in a moment."
 AGENT_DOWN = "The bot host did not respond. Try again."
 # The agent lets a control command run up to 60 s (start, a rolling restart); waiting only
 # the client's 5 s showed a slow success as a host that did not respond.

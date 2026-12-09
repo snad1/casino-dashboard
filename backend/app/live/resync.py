@@ -9,6 +9,12 @@ apart from a dead one.
 Each lane is resynced at most once per `RESYNC_EVERY_S`, and the bot config at most once per
 `CONFIG_EVERY_S`, so a flapping stream never floods the agent. An unreachable agent leaves the
 daemon state unknown (`stale`), never guessed as `down`.
+
+Each check runs a fresh bot process on the host, so a lane whose daemon is known down backs off
+to `IDLE_RESYNC_EVERY_S`, and a service whose lanes are all down reads its config and registry
+every `IDLE_CONFIG_EVERY_S`. Any event marks the lane running again, which ends the back-off at
+once; a gap or a reconnect still resyncs at the normal pace. The cost: a daemon started outside
+the dashboard with events off can read `down` for up to `IDLE_RESYNC_EVERY_S`.
 """
 
 import asyncio
@@ -25,13 +31,20 @@ from app.live.aggregator import STALE_AFTER_S, Aggregator
 
 RESYNC_EVERY_S = 10.0
 CONFIG_EVERY_S = 30.0
+IDLE_RESYNC_EVERY_S = 60.0
+IDLE_CONFIG_EVERY_S = 120.0
 CHECK_EVERY_S = 1.0
+# Past the agent's own 30 s command timeout: a read the client gave up on would keep running on
+# the host and hold one of the agent's connections, so retries would fill its connection cap.
+READ_LIMIT_S = 35.0
 
 log = structlog.get_logger("app.live.resync")
 
 
 class Agent(Protocol):
-    async def call(self, cmd: str, args: dict[str, Any] | None = None) -> dict[str, Any]: ...
+    async def call(
+        self, cmd: str, args: dict[str, Any] | None = None, *, limit_s: float | None = None
+    ) -> dict[str, Any]: ...
 
 
 class Resync:
@@ -61,23 +74,37 @@ class Resync:
         # no such bot (its ctl is not installed).
         self.installed: bool | None = None
 
-    def _wanted(self, now: float) -> set[int]:
+    def _wanted(self, now: float) -> tuple[set[int], set[int]]:
+        """Lanes to resync, and the gapped ones among them."""
         if self.reconnects() != self._reconnects_seen:
             self._reconnects_seen = self.reconnects()
             self._everything = True
-        wanted = set()
+        wanted, gapped = set(), set()
         for number, lane in self.aggregator.lanes.items():
             if lane.gaps != self._gaps_seen.get(number, 0):
-                wanted.add(number)
+                gapped.add(number)
             if lane.last_seen is None or now - lane.last_seen > STALE_AFTER_S:
                 wanted.add(number)
-        return wanted
+        return wanted | gapped, gapped
+
+    def _idle(self, number: int) -> bool:
+        """The last status found the daemon down and no event came since: any event sets
+        `agent_running` back to True."""
+        lane = self.aggregator.lanes.get(number)
+        return lane is not None and lane.agent_running is False
+
+    def _config_every(self) -> float:
+        lanes = self.aggregator.lanes
+        if lanes and all(self._idle(n) for n in lanes):
+            return IDLE_CONFIG_EVERY_S
+        return CONFIG_EVERY_S
 
     async def pass_once(self) -> None:
         now = self.aggregator.clock()
-        wanted = self._wanted(now)
-        registry_due = self._registry_at is None or now - self._registry_at >= CONFIG_EVERY_S
-        if not (wanted or self._everything or (registry_due and self.agent is not None)):
+        wanted, gapped = self._wanted(now)
+        everything = self._everything
+        registry_due = self._registry_at is None or now - self._registry_at >= self._config_every()
+        if not (wanted or everything or (registry_due and self.agent is not None)):
             return
         async with self.sessionmaker() as db:
             rows = await current_sessions(db, self.aggregator.svc)
@@ -88,10 +115,16 @@ class Resync:
             stored = {n: s for n, s in stored.items() if n in registry}
             wanted &= registry
             wanted |= self._enabled - set(self.aggregator.lanes)
-        if self._everything:
+        if everything:
             wanted |= stored.keys() | self.aggregator.lanes.keys()
             self._everything = False
-        due = {n for n in wanted if now - self._last.get(n, -RESYNC_EVERY_S) >= RESYNC_EVERY_S}
+
+        def every(n: int) -> float:
+            if everything or n in gapped or not self._idle(n):
+                return RESYNC_EVERY_S
+            return IDLE_RESYNC_EVERY_S
+
+        due = {n for n in wanted if now - self._last.get(n, -RESYNC_EVERY_S) >= every(n)}
         if not due:
             return
         await self._read_config(now)
@@ -104,7 +137,7 @@ class Resync:
         say, so no lane is ever dropped on a failed read."""
         if self.agent is None:
             return None
-        fresh = self._registry_at is not None and now - self._registry_at < CONFIG_EVERY_S
+        fresh = self._registry_at is not None and now - self._registry_at < self._config_every()
         if fresh and self._lanes is not None and set(self.aggregator.lanes) <= self._lanes:
             return self._lanes
         if fresh and self._lanes is None:
@@ -122,7 +155,7 @@ class Resync:
     async def _read_config(self, now: float) -> None:
         if self.agent is None:
             return
-        if self._config_at is not None and now - self._config_at < CONFIG_EVERY_S:
+        if self._config_at is not None and now - self._config_at < self._config_every():
             return
         self._config_at = now
         doc = _json(await self._ask(self.agent, f"{self.aggregator.svc}.config_show", {}))
@@ -150,7 +183,7 @@ class Resync:
 
     async def _ask(self, agent: Agent, cmd: str, args: dict[str, Any]) -> dict[str, Any] | None:
         try:
-            data = await agent.call(cmd, args)
+            data = await agent.call(cmd, args, limit_s=READ_LIMIT_S)
         except AgentError as error:
             if error.code == "unknown_command":
                 self.installed = False

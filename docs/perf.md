@@ -75,3 +75,35 @@ Measured 2026-12-07 on the 4-core production host (load average about 16), three
 | api healthcheck, CPU per check | 542 ms | 25 ms | every 15 s: 3.6% to 0.2% of a core |
 
 On the live host before the change: api 11.5% of a core plus 3.7% for healthcheck processes, ingest 10.2%.
+
+## Agent subprocesses from the resync loop
+
+Measured 2026-12-07 on the live host: `casino-agent` used about 73% of a core, almost all of it in child processes. The api's resync loop (`backend/app/live/resync.py`) sent it about 60 bot commands a minute, and each command starts a fresh `<bot>.py` that costs about 0.73 s of CPU. The cost split two ways:
+
+- `<svc>.status` per lane, about 39% of a core. The four idle bots had not bet for days, so each of their lanes was stale for good and was checked every 10 s.
+- `<svc>.lane_ids`, `<svc>.lane_ids_enabled` and `<svc>.config_show` every 30 s per service, about 34% of a core.
+
+The loop now backs off on what it already knows is down:
+
+| Read | Normal pace | Pace when down |
+|---|---|---|
+| `status` for one lane | 10 s | 60 s, while the last status found the daemon down and no event has come since |
+| registry and config for one service | 30 s | 120 s, while every lane of the service is down that way |
+
+Any event marks the lane running again, which puts it back on the normal pace at once. A stream gap, a Redis reconnect and a running but quiet lane keep the 10 s pace.
+
+`tests/test_resync.py::test_idle_services_cost_far_fewer_agent_calls` counts agent calls with a fake clock and a fake agent. It runs 4 services with 2 down lanes each and 2 services whose 2 lanes bet every second, for 10 simulated minutes. The "before" run sets the back-off paces to the normal ones, which is the old behaviour. Run it with `APP_ENV=testing uv run pytest tests/test_resync.py -s -k idle_services`.
+
+| Run | Agent calls in 10 min | Change |
+|---|---|---|
+| before | 806 | |
+| after | 226 | -72% |
+
+At 0.73 s of CPU per call, the same cut on the live host's load takes `casino-agent` from about 73% to about 20% of a core. Check it on the host after the deploy.
+
+Trade-offs:
+
+- A bot started outside the dashboard (by `wolfctl` or by hand) with events off can read `down` for up to 60 s. With events on, its first bet flips it to running at once.
+- On a service whose lanes are all down, a lane added but not started, or a change to `events_enabled`, can take up to 120 s to show. A lane that sends an event shows at once.
+
+The agent itself does not cache. `--config-show` also returns the daemon's live base bet, its run bumps, pending restarts and the rollout state, which live outside the config file, so a cache keyed on that file could answer differently from a fresh read.
