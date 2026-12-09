@@ -24,7 +24,7 @@ from agent import __version__
 from agent.cli import main
 from agent.config import AgentConfig
 from agent.protocol import signed_request
-from agent.server import AgentServer, Handler
+from agent.server import DEFAULT_HANDLERS, AgentServer, Handler
 
 TOKEN = b"Kq9vX2mLp7RtZ4wYb8NcFj3HdGs6Ae1U-test-token"
 NOW = 1_800_000_000.0
@@ -338,3 +338,24 @@ def test_cli_ping_without_an_agent_exits_1(
     monkeypatch.setenv("CASINO_AGENT_ALLOW_UIDS", str(os.getuid()))
     assert main(["ping"]) == 1
     assert "cannot reach the agent" in capsys.readouterr().err
+
+
+async def test_a_client_that_hangs_up_mid_reply_leaves_the_server_serving(sock_dir: Path) -> None:
+    unhandled: list[dict[str, Any]] = []
+    asyncio.get_running_loop().set_exception_handler(lambda _loop, ctx: unhandled.append(ctx))
+
+    async def slow(_args: dict[str, Any]) -> dict[str, Any]:
+        await asyncio.sleep(0.2)
+        return {"done": True}
+
+    server = await _running(_config(sock_dir), {**DEFAULT_HANDLERS, "slow": slow})
+    try:
+        _, writer = await asyncio.open_unix_connection(str(server.config.socket_path))
+        writer.write(_req("slow", req_id="gone"))
+        await writer.drain()
+        writer.close()
+        await asyncio.sleep(0.5)
+        assert unhandled == []
+        assert [r["ok"] for r in await _talk(server, _req("ping", req_id="next"))] == [True]
+    finally:
+        await server.close()

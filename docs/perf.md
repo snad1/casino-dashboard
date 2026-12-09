@@ -107,3 +107,13 @@ Trade-offs:
 - On a service whose lanes are all down, a lane added but not started, or a change to `events_enabled`, can take up to 120 s to show. A lane that sends an event shows at once.
 
 The agent itself does not cache. `--config-show` also returns the daemon's live base bet, its run bumps, pending restarts and the rollout state, which live outside the config file, so a cache keyed on that file could answer differently from a fresh read.
+
+## Agent overload, 2026-12-09
+
+At 05:02 CET every bot read the agent ran started to take more than 30 s. The host was already about 70% busy, with the bot reads alone about 16% of its CPU at nice 10, so a short burst was enough. The api then hung up after 5 s and asked again a second later, but the agent kept each abandoned bot process running for its full 30 s. That made about 1,100 timed-out reads and about 4,000 refused connections ("16 connections open") an hour, and pushed the load from 6 to between 30 and 50. It did not recover until the agent was stopped at 12:38 CET. Each hung-up client also logged a full traceback: 199,000 journal lines in 6 hours.
+
+Three guards now stop the loop:
+
+- The api waits 35 s for a read, longer than the agent's own 30 s, so it never abandons one, and idle lanes are read less often (see the section above).
+- The agent runs at most `MAX_PARALLEL_READS` (3) bot reads at once across all bots, in `agent/agent/services/common.py`. More requests wait for a slot instead of starting more processes. Start, stop, pause and other control commands never wait for a slot.
+- A client that hangs up is logged as one line, not a traceback.

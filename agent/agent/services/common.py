@@ -7,6 +7,7 @@ fixed absolute paths, a user value only after its validator passed and always as
 argv item, secrets on stdin only.
 """
 
+import asyncio
 import json
 import os
 import re
@@ -38,6 +39,10 @@ from agent.validators import (
 Runner = Callable[..., Awaitable[RunResult]]
 Handler = Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]
 MAX_CONFIG_PAIRS = 128
+# Every bot read starts a fresh Python process; on a busy host more of them at once only make
+# each slower, so reads from all bots share these slots and the rest wait their turn.
+MAX_PARALLEL_READS = 3
+_READS = asyncio.Semaphore(MAX_PARALLEL_READS)
 
 
 @dataclass(frozen=True)
@@ -301,7 +306,13 @@ class BotService:
         if prepared.mutating:
             self._refuse_while_busy()
         extra = {} if prepared.stdin is None else {"stdin": prepared.stdin}
-        result = await self.runner(prepared.argv, prepared.timeout_s, cwd=prepared.cwd, **extra)
+        if prepared.mutating:
+            result = await self.runner(prepared.argv, prepared.timeout_s, cwd=prepared.cwd, **extra)
+        else:
+            async with _READS:
+                result = await self.runner(
+                    prepared.argv, prepared.timeout_s, cwd=prepared.cwd, **extra
+                )
         self.after_job(name)
         return result_data(self.commands[name], result)
 
