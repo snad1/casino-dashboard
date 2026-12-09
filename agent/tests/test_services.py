@@ -1,6 +1,7 @@
 """The agent drives every bot listed in CASINO_AGENT_SERVICES whose ctl is installed, each under
 its own `<service>.*` commands; a missing bot only turns its own commands off."""
 
+import asyncio
 import logging
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -12,7 +13,7 @@ from agent.config import ConfigError
 from agent.files import FileStore
 from agent.jobs import JobManager
 from agent.runner import RunResult
-from agent.services import registry
+from agent.services import common, registry
 from agent.services.common import BotPaths, BotService, CommandSpec, NoArgs, _ctl_verb
 from agent.services.registry import ServiceModule, configured
 from agent.services.wolfbet import paths_from_env
@@ -114,3 +115,34 @@ def test_wolfbet_still_reads_its_older_ctl_variable(tmp_path: Path) -> None:
     assert paths_from_env(env).ctl == Path("/opt/wolfctl")
     newer = {**env, "CASINO_AGENT_WOLFBET_CTL": "/srv/wolfctl"}
     assert paths_from_env(newer).ctl == Path("/srv/wolfctl")
+
+
+async def test_bot_reads_share_a_few_slots_and_control_never_waits(
+    demo: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(common, "_READS", asyncio.Semaphore(common.MAX_PARALLEL_READS))
+    _ctl(tmp_path / ".local/bin/democtl")
+    release = asyncio.Event()
+    running: list[str] = []
+    most = 0
+
+    async def runner(argv: list[str], timeout_s: float, **_: object) -> RunResult:
+        nonlocal most
+        running.append(argv[-1])
+        most = max(most, running.count("status"))
+        if argv[-1] == "status":
+            await release.wait()
+        running.remove(argv[-1])
+        return RunResult(0, "", "")
+
+    services = [_demo_build(_env(tmp_path, "demo"), lambda: False, None) for _ in range(2)]
+    for service in services:
+        service.runner = runner
+    reads = [asyncio.ensure_future(services[i % 2].handlers()["demo.status"]({})) for i in range(6)]
+    await asyncio.sleep(0.05)
+    assert running.count("status") == common.MAX_PARALLEL_READS
+    started = await asyncio.wait_for(services[0].handlers()["demo.start"]({}), 1)
+    assert started["exit_code"] == 0
+    release.set()
+    await asyncio.gather(*reads)
+    assert most == common.MAX_PARALLEL_READS

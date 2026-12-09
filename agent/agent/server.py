@@ -155,6 +155,9 @@ class AgentServer:
             except TimeoutError:
                 log.info("closed idle connection from uid=%d", uid)
                 return
+            except ConnectionError as e:
+                log.info("client uid=%d went away: %s", uid, type(e).__name__)
+                return
             except (ValueError, asyncio.LimitOverrunError):
                 log.warning(
                     "refused request from uid=%d: over %d bytes", uid, self.config.max_request_bytes
