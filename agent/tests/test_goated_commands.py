@@ -14,7 +14,7 @@ import pytest
 from agent.cli import installed_services
 from agent.jobs import JobManager
 from agent.runner import RunResult
-from agent.services.common import BotPaths
+from agent.services.common import BOOT, BotPaths
 from agent.services.goated import COMMANDS, GoatedService, paths_from_env
 from agent.services.wolfbet import COMMANDS as WOLFBET_COMMANDS
 from agent.validators import InvalidArgs
@@ -36,6 +36,7 @@ PY, BOT, CTL, JCTL = (
     "/opt/bin/goatedctl",
     ("/usr/bin/journalctl"),
 )
+BOT_CMD = [PY, "-c", BOOT, BOT]
 KEY_SECRET = "gt_live_FRIEND_0123456789abcdef7777"  # noqa: S105  # a fake key for tests
 
 
@@ -59,8 +60,8 @@ ARGV_CASES: list[tuple[str, dict[str, Any], list[str]]] = [
     ("stop", {}, [CTL, "stop"]),
     ("restart", {}, [CTL, "restart"]),
     ("restart_rolling", {}, [CTL, "restart", "--rolling"]),
-    ("status", {}, [PY, BOT, "--status", "--json"]),
-    ("status", {"lane": 3}, [PY, BOT, "--status", "--json", "--lane", "3"]),
+    ("status", {}, [*BOT_CMD, "--status", "--json"]),
+    ("status", {"lane": 3}, [*BOT_CMD, "--status", "--json", "--lane", "3"]),
     ("lane_stop", {"lane": 2}, [CTL, "stop", "2"]),
     ("lane_start", {"lane": 99}, [CTL, "start", "99"]),
     ("lane_restart", {"lane": 2}, [CTL, "restart", "2"]),
@@ -72,13 +73,12 @@ ARGV_CASES: list[tuple[str, dict[str, Any], list[str]]] = [
     ),
     ("lane_remove", {"lane": 3}, [CTL, "lane", "remove", "3"]),
     ("lane_rename", {"lane": 3, "name": "fast"}, [CTL, "lane", "rename", "3", "fast"]),
-    ("key_list", {}, [PY, BOT, "--key-list", "--json"]),
+    ("key_list", {}, [*BOT_CMD, "--key-list", "--json"]),
     (
         "key_put",
         {"key_id": "friend", "label": "Friend", "secret": KEY_SECRET, "owner_user_id": 7},
         [
-            PY,
-            BOT,
+            *BOT_CMD,
             "--key-put",
             "friend",
             "--key-label=Friend",
@@ -91,53 +91,53 @@ ARGV_CASES: list[tuple[str, dict[str, Any], list[str]]] = [
     (
         "key_rotate",
         {"key_id": "friend", "secret": KEY_SECRET},
-        [PY, BOT, "--key-rotate", "friend", "--json"],
+        [*BOT_CMD, "--key-rotate", "friend", "--json"],
     ),
-    ("key_delete", {"key_id": "friend"}, [PY, BOT, "--key-delete", "friend", "--json"]),
+    ("key_delete", {"key_id": "friend"}, [*BOT_CMD, "--key-delete", "friend", "--json"]),
     ("lanes", {"count": 3}, [CTL, "lanes", "3"]),
     ("lanes", {"count": 3, "split": "budget"}, [CTL, "lanes", "3", "--split", "budget"]),
-    ("config_show", {}, [PY, BOT, "--config-show", "--json"]),
-    ("config_schema", {}, [PY, BOT, "--config-schema"]),
-    ("lane_ids", {}, [PY, BOT, "--lane-ids", "all"]),
-    ("lane_ids_enabled", {}, [PY, BOT, "--lane-ids", "enabled"]),
+    ("config_show", {}, [*BOT_CMD, "--config-show", "--json"]),
+    ("config_schema", {}, [*BOT_CMD, "--config-schema"]),
+    ("lane_ids", {}, [*BOT_CMD, "--lane-ids", "all"]),
+    ("lane_ids_enabled", {}, [*BOT_CMD, "--lane-ids", "enabled"]),
     ("run_reset", {}, [CTL, "run-reset", "--yes"]),
     ("reset", {}, [CTL, "reset", "--yes"]),
     ("archives", {}, [CTL, "archives"]),
     (
         "stats",
         {"since": "2026-11-01", "lane": 2},
-        [PY, BOT, "--stats", "--json", "--since", "2026-11-01", "--lane", "2"],
+        [*BOT_CMD, "--stats", "--json", "--since", "2026-11-01", "--lane", "2"],
     ),
-    ("analytics", {}, [PY, BOT, "--analytics", "--json"]),
-    ("last_bets", {"count": 5}, [PY, BOT, "--last-bets", "5", "--json"]),
-    ("session", {"session_id": 12}, [PY, BOT, "--session-bets", "12", "--json"]),
-    ("presets", {}, [PY, BOT, "--list-presets"]),
+    ("analytics", {}, [*BOT_CMD, "--analytics", "--json"]),
+    ("last_bets", {"count": 5}, [*BOT_CMD, "--last-bets", "5", "--json"]),
+    ("session", {"session_id": 12}, [*BOT_CMD, "--session-bets", "12", "--json"]),
+    ("presets", {}, [*BOT_CMD, "--list-presets"]),
     ("preset", {"name": "safe"}, [CTL, "preset", "safe"]),
     (
         "export",
         {"session_id": 12, "format": "json"},
-        [PY, BOT, "--export", f"{EXP}/goated-session-12.json", "--export-session-id", "12"],
+        [*BOT_CMD, "--export", f"{EXP}/goated-session-12.json", "--export-session-id", "12"],
     ),
     (
         "export",
         {"session_id": 3},
-        [PY, BOT, "--export", f"{EXP}/goated-session-3.csv", "--export-session-id", "3"],
+        [*BOT_CMD, "--export", f"{EXP}/goated-session-3.csv", "--export-session-id", "3"],
     ),
     ("cleanup", {}, [CTL, "cleanup"]),
     ("cleanup", {"days": 7}, [CTL, "cleanup", "7"]),
     (
         "backtest",
         {"simulate": 1000, "seed": 42},
-        [PY, BOT, "--backtest", "--simulate", "1000", "--seed", "42"],
+        [*BOT_CMD, "--backtest", "--simulate", "1000", "--seed", "42"],
     ),
     (
         "backtest",
         {"replay_session": 12, "preset": "safe"},
-        [PY, BOT, "--backtest", "--replay-session", "12", "--preset", "safe"],
+        [*BOT_CMD, "--backtest", "--replay-session", "12", "--preset", "safe"],
     ),
-    ("benchmark", {}, [PY, BOT, "--benchmark", "20", "--yes"]),
-    ("benchmark", {"count": 5}, [PY, BOT, "--benchmark", "5", "--yes"]),
-    ("diagnose", {}, [PY, BOT, "--diagnose"]),
+    ("benchmark", {}, [*BOT_CMD, "--benchmark", "20", "--yes"]),
+    ("benchmark", {"count": 5}, [*BOT_CMD, "--benchmark", "5", "--yes"]),
+    ("diagnose", {}, [*BOT_CMD, "--diagnose"]),
     ("doctor", {}, [CTL, "doctor"]),
     ("doctor", {"fix": True}, [CTL, "doctor", "--fix", "--yes"]),
     ("update", {}, [CTL, "update"]),
@@ -284,8 +284,8 @@ async def test_config_set_runs_the_dry_run_first_on_goateds_schema() -> None:
     )
     pairs = ["max_loss=0.01", "lane2.multiplier=3", "dice_condition=below"]
     assert [c[0] for c in runner.calls[1:]] == [
-        [PY, BOT, "--dry-run", "--json", "--config-set", *pairs],
-        [PY, BOT, "--config-set", *pairs],
+        [*BOT_CMD, "--dry-run", "--json", "--config-set", *pairs],
+        [*BOT_CMD, "--config-set", *pairs],
     ]
     assert out["set"] == {"exit_code": 0, "stderr": "", "stdout": "Config updated"}
 
@@ -305,7 +305,7 @@ async def test_a_key_goated_does_not_take_is_refused_before_anything_runs(
 def test_an_export_writes_into_its_own_directory() -> None:
     prepared = _service(GoatedRunner()).prepare("export", {"session_id": 12})
     assert prepared.file_id == FILE_ID
-    assert prepared.argv[3] == f"{EXP}/goated-session-12.csv"
+    assert prepared.argv[5] == f"{EXP}/goated-session-12.csv"
 
 
 def test_paths_from_env(tmp_path: Path) -> None:

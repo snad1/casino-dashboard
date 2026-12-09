@@ -72,6 +72,8 @@ class BotPaths:
         """The bot's paths from `CASINO_AGENT_<SERVICE>_INSTALL_DIR`, `_CTL`, `_REPO` and
         `_EXPORT_DIR`, else under HOME; `ctl_env` names older variables still read for the
         ctl. A relative path is refused with the variable that set it."""
+        if not (bot_file.endswith(".py") and bot_file[:-3].isidentifier()):
+            raise ValueError(f"bot file must be a Python module name ending in .py: {bot_file}")
         prefix = f"CASINO_AGENT_{service.upper()}_"
         home = Path(env.get("HOME") or Path.home())
         state = Path(env.get("STATE_DIRECTORY") or home / ".local/state/casino-agent")
@@ -185,8 +187,17 @@ class CommandSpec:
     writes_file: bool = False
 
 
+# Runs the bot file as `__main__` the way `python bot.py` does (same argv, __file__, cwd and
+# exit code) but through the import system, so its bytecode is cached in __pycache__ instead of
+# recompiled on every call. The path arrives as argv data, never as code.
+BOOT = (
+    "import os, runpy, sys; f = sys.argv.pop(1); sys.path[0] = os.path.dirname(f); "
+    "runpy.run_module(os.path.basename(f)[:-3], run_name='__main__', alter_sys=True)"
+)
+
+
 def _bot(p: BotPaths, *items: str) -> list[str]:
-    return [str(p.python), str(p.bot), *items]
+    return [str(p.python), "-c", BOOT, str(p.bot), *items]
 
 
 def _ctl(p: BotPaths, *items: str) -> list[str]:

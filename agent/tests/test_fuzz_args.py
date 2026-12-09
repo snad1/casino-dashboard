@@ -15,6 +15,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from agent.runner import RunResult
+from agent.services.common import BOOT
 from agent.services.wolfbet import WolfBetPaths, WolfBetService, config_pair
 from agent.validators import InvalidArgs
 
@@ -27,7 +28,7 @@ PATHS = WolfBetPaths(
     export_dir=Path("/var/agent/exports"),
     journalctl=Path("/usr/bin/journalctl"),
 )
-FIXED = {str(PATHS.python), str(PATHS.bot), str(PATHS.ctl), str(PATHS.journalctl)}
+FIXED = {str(PATHS.python), "-c", BOOT, str(PATHS.bot), str(PATHS.ctl), str(PATHS.journalctl)}
 HOSTILE = [
     "; rm -rf /",
     "$(id)",

@@ -15,7 +15,7 @@ import pytest
 from agent.cli import installed_services
 from agent.jobs import JobManager
 from agent.runner import RunResult
-from agent.services.common import BotPaths
+from agent.services.common import BOOT, BotPaths
 from agent.services.goated import COMMANDS as GOATED_COMMANDS
 from agent.services.stake import COMMANDS, StakeService, paths_from_env
 from agent.services.wolfbet import COMMANDS as WOLFBET_COMMANDS
@@ -38,6 +38,7 @@ PY, BOT, CTL, JCTL = (
     "/opt/bin/stakectl",
     ("/usr/bin/journalctl"),
 )
+BOT_CMD = [PY, "-c", BOOT, BOT]
 
 
 LOGIN = {
@@ -69,8 +70,8 @@ ARGV_CASES: list[tuple[str, dict[str, Any], list[str]]] = [
     ("stop", {}, [CTL, "stop"]),
     ("restart", {}, [CTL, "restart"]),
     ("restart_rolling", {}, [CTL, "restart", "--rolling"]),
-    ("status", {}, [PY, BOT, "--status", "--json"]),
-    ("status", {"lane": 3}, [PY, BOT, "--status", "--json", "--lane", "3"]),
+    ("status", {}, [*BOT_CMD, "--status", "--json"]),
+    ("status", {"lane": 3}, [*BOT_CMD, "--status", "--json", "--lane", "3"]),
     ("lane_stop", {"lane": 2}, [CTL, "stop", "2"]),
     ("lane_start", {"lane": 99}, [CTL, "start", "99"]),
     ("lane_restart", {"lane": 2}, [CTL, "restart", "2"]),
@@ -84,48 +85,48 @@ ARGV_CASES: list[tuple[str, dict[str, Any], list[str]]] = [
     ("lane_rename", {"lane": 3, "name": "fast"}, [CTL, "lane", "rename", "3", "fast"]),
     ("lanes", {"count": 3}, [CTL, "lanes", "3"]),
     ("lanes", {"count": 3, "split": "budget"}, [CTL, "lanes", "3", "--split", "budget"]),
-    ("config_show", {}, [PY, BOT, "--config-show", "--json"]),
-    ("config_schema", {}, [PY, BOT, "--config-schema"]),
-    ("lane_ids", {}, [PY, BOT, "--lane-ids", "all"]),
-    ("lane_ids_enabled", {}, [PY, BOT, "--lane-ids", "enabled"]),
+    ("config_show", {}, [*BOT_CMD, "--config-show", "--json"]),
+    ("config_schema", {}, [*BOT_CMD, "--config-schema"]),
+    ("lane_ids", {}, [*BOT_CMD, "--lane-ids", "all"]),
+    ("lane_ids_enabled", {}, [*BOT_CMD, "--lane-ids", "enabled"]),
     ("run_reset", {}, [CTL, "run-reset", "--yes"]),
     ("reset", {}, [CTL, "reset", "--yes"]),
     ("archives", {}, [CTL, "archives"]),
     (
         "stats",
         {"since": "2026-11-01", "lane": 2},
-        [PY, BOT, "--stats", "--json", "--since", "2026-11-01", "--lane", "2"],
+        [*BOT_CMD, "--stats", "--json", "--since", "2026-11-01", "--lane", "2"],
     ),
-    ("analytics", {}, [PY, BOT, "--analytics", "--json"]),
-    ("last_bets", {"count": 5}, [PY, BOT, "--last-bets", "5", "--json"]),
-    ("session", {"session_id": 12}, [PY, BOT, "--session-bets", "12", "--json"]),
-    ("presets", {}, [PY, BOT, "--list-presets"]),
+    ("analytics", {}, [*BOT_CMD, "--analytics", "--json"]),
+    ("last_bets", {"count": 5}, [*BOT_CMD, "--last-bets", "5", "--json"]),
+    ("session", {"session_id": 12}, [*BOT_CMD, "--session-bets", "12", "--json"]),
+    ("presets", {}, [*BOT_CMD, "--list-presets"]),
     ("preset", {"name": "safe"}, [CTL, "preset", "safe"]),
     (
         "export",
         {"session_id": 12, "format": "json"},
-        [PY, BOT, "--export", f"{EXP}/stake-session-12.json", "--export-session-id", "12"],
+        [*BOT_CMD, "--export", f"{EXP}/stake-session-12.json", "--export-session-id", "12"],
     ),
     (
         "export",
         {"session_id": 3},
-        [PY, BOT, "--export", f"{EXP}/stake-session-3.csv", "--export-session-id", "3"],
+        [*BOT_CMD, "--export", f"{EXP}/stake-session-3.csv", "--export-session-id", "3"],
     ),
     ("cleanup", {}, [CTL, "cleanup"]),
     ("cleanup", {"days": 7}, [CTL, "cleanup", "7"]),
     (
         "backtest",
         {"simulate": 1000, "seed": 42},
-        [PY, BOT, "--backtest", "--simulate", "1000", "--seed", "42"],
+        [*BOT_CMD, "--backtest", "--simulate", "1000", "--seed", "42"],
     ),
     (
         "backtest",
         {"replay_session": 12, "preset": "safe"},
-        [PY, BOT, "--backtest", "--replay-session", "12", "--preset", "safe"],
+        [*BOT_CMD, "--backtest", "--replay-session", "12", "--preset", "safe"],
     ),
-    ("benchmark", {}, [PY, BOT, "--benchmark", "20"]),
-    ("benchmark", {"count": 5, "lanes": 2}, [PY, BOT, "--benchmark", "5", "--lanes", "2"]),
-    ("diagnose", {}, [PY, BOT, "--diagnose"]),
+    ("benchmark", {}, [*BOT_CMD, "--benchmark", "20"]),
+    ("benchmark", {"count": 5, "lanes": 2}, [*BOT_CMD, "--benchmark", "5", "--lanes", "2"]),
+    ("diagnose", {}, [*BOT_CMD, "--diagnose"]),
     ("doctor", {}, [CTL, "doctor"]),
     ("doctor", {"fix": True}, [CTL, "doctor", "--fix", "--yes"]),
     ("update", {}, [CTL, "update"]),
@@ -144,13 +145,12 @@ ARGV_CASES: list[tuple[str, dict[str, Any], list[str]]] = [
     ("stop_all", {}, [CTL, "stop-all"]),
     ("status_all", {}, [CTL, "status-all"]),
     ("version", {}, [CTL, "version"]),
-    ("key_list", {}, [PY, BOT, "--key-list", "--json"]),
+    ("key_list", {}, [*BOT_CMD, "--key-list", "--json"]),
     (
         "key_put",
         {"key_id": "friend-login", "label": "Friend login", "secret": LOGIN, "owner_user_id": 4},
         [
-            PY,
-            BOT,
+            *BOT_CMD,
             "--key-put",
             "friend-login",
             "--key-label=Friend login",
@@ -163,24 +163,24 @@ ARGV_CASES: list[tuple[str, dict[str, Any], list[str]]] = [
     (
         "key_put",
         {"key_id": "px", "label": "px", "secret": PROXY, "kind": "proxy"},
-        [PY, BOT, "--key-put", "px", "--key-label=px", "--key-kind=proxy", "--json"],
+        [*BOT_CMD, "--key-put", "px", "--key-label=px", "--key-kind=proxy", "--json"],
     ),
     (
         "key_rotate",
         {"key_id": "friend-login", "secret": LOGIN},
-        [PY, BOT, "--key-rotate", "friend-login", "--key-kind=account", "--json"],
+        [*BOT_CMD, "--key-rotate", "friend-login", "--key-kind=account", "--json"],
     ),
     (
         "key_rotate",
         {"key_id": "px", "secret": PROXY},
-        [PY, BOT, "--key-rotate", "px", "--key-kind=proxy", "--json"],
+        [*BOT_CMD, "--key-rotate", "px", "--key-kind=proxy", "--json"],
     ),
     (
         "key_rotate",
         {"key_id": "telegram", "secret": TG},
-        [PY, BOT, "--key-rotate", "telegram", "--key-kind=telegram", "--json"],
+        [*BOT_CMD, "--key-rotate", "telegram", "--key-kind=telegram", "--json"],
     ),
-    ("key_delete", {"key_id": "px"}, [PY, BOT, "--key-delete", "px", "--json"]),
+    ("key_delete", {"key_id": "px"}, [*BOT_CMD, "--key-delete", "px", "--json"]),
     *[(f"tg.{v}", {}, [CTL, "tg", v]) for v in ("start", "stop", "restart", "status")],
 ]
 
@@ -328,8 +328,8 @@ async def test_config_set_runs_the_dry_run_first_on_stakes_schema() -> None:
     )
     pairs = ["max_loss=0.01", "lane2.multiplier_target=3", "profit_increment_scope=run"]
     assert [c[0] for c in runner.calls[1:]] == [
-        [PY, BOT, "--dry-run", "--json", "--config-set", *pairs],
-        [PY, BOT, "--config-set", *pairs],
+        [*BOT_CMD, "--dry-run", "--json", "--config-set", *pairs],
+        [*BOT_CMD, "--config-set", *pairs],
     ]
     assert out["set"] == {"exit_code": 0, "stderr": "", "stdout": "Config updated"}
 
@@ -356,7 +356,7 @@ async def test_a_key_stake_does_not_take_is_refused_before_anything_runs(
 def test_an_export_writes_into_its_own_directory() -> None:
     prepared = _service(StakeRunner()).prepare("export", {"session_id": 12})
     assert prepared.file_id == FILE_ID
-    assert prepared.argv[3] == f"{EXP}/stake-session-12.csv"
+    assert prepared.argv[5] == f"{EXP}/stake-session-12.csv"
 
 
 def test_paths_from_env(tmp_path: Path) -> None:

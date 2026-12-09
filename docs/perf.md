@@ -117,3 +117,21 @@ Three guards now stop the loop:
 - The api waits 35 s for a read, longer than the agent's own 30 s, so it never abandons one, and idle lanes are read less often (see the section above).
 - The agent runs at most `MAX_PARALLEL_READS` (3) bot reads at once across all bots, in `agent/agent/services/common.py`. More requests wait for a slot instead of starting more processes. Start, stop, pause and other control commands never wait for a slot.
 - A client that hangs up is logged as one line, not a traceback.
+
+## Bot command start-up
+
+After the changes above, `casino-agent` still used 60% to 96% of a core on the host on 2026-12-09. The agent process itself used about 6%. The rest went to the bot commands it starts, about 20 a minute (`--lane-ids`, `--config-show --json`, `--status`), at about 2.1 s of CPU each:
+
+- 0.6 s to 1.0 s recompiling the bot script. Python never caches bytecode for a file run as a script, and the scripts are 7,700 to 10,600 lines long.
+- About 1 s importing requests, urllib3 and rich, which the read-only commands never use.
+
+The agent now starts every bot command as `python -c BOOT <bot.py> <args>`. `BOOT` (in `agent/agent/services/common.py`) runs the file as `__main__` through `runpy.run_module`, so its bytecode is cached in `__pycache__`. The bot sees the same `sys.argv`, `__file__`, `sys.path[0]`, working directory, environment and exit code as `python bot.py` gives it, and `tests/test_bot_boot.py` checks this. If the bot directory is not writable, Python compiles in memory as before.
+
+| Command | Script | BOOT, from the second run |
+|---|---|---|
+| wolfbet `--lane-ids all`, live host under load (2026-12-09) | 2.14 s CPU | 1.59 s CPU |
+| wolfbet `--lane-ids all`, Apple silicon laptop, median of 5 | 0.14 s CPU | 0.09 s CPU |
+
+The first run after a bot update writes the cache and costs the same as before.
+
+Lazy imports in the bot repos would save about 1 s more per command. They are not done yet: the cost is to be measured on the host after this change first.

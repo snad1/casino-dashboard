@@ -31,7 +31,8 @@ from agent.validators import InvalidArgs
 FAKE = textwrap.dedent("""
     import json, os, signal, subprocess, sys, time
     here = os.path.dirname(os.path.abspath(__file__))
-    key = next((a for a in sys.argv[1:] if not a.startswith("/")), "")
+    args = sys.argv[3:] if sys.argv[1:2] == ["-c"] else sys.argv[1:]
+    key = next((a for a in args if not a.startswith("/")), "")
     plan = json.load(open(os.path.join(here, "plan.json"))).get(key, {})
     if plan.get("ignore_term"):
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
