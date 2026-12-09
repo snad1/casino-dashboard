@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { adminMe, controlMenu, operatorMe, stubApi, viewerMe, type Handler } from './stub';
 
 const JOB_ID = 'ab'.repeat(16);
-const BUSY = 'Another control action is running. Try again when it finishes.';
+const BUSY = 'The bot host is busy or overloaded. Try again in a moment.';
 const SNAPSHOT = {
 	op: 'snapshot',
 	topic: 'svc:wolfbet',

@@ -20,9 +20,13 @@ class FakeAgent:
     def __init__(self) -> None:
         self.failing = False
         self.calls: list[str] = []
+        self.limits: list[float | None] = []
 
-    async def call(self, cmd: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
+    async def call(
+        self, cmd: str, args: dict[str, Any] | None = None, *, limit_s: float | None = None
+    ) -> dict[str, Any]:
         self.calls.append(cmd)
+        self.limits.append(limit_s)
         if self.failing:
             raise AgentError("unreachable")
         return dict(METRICS)
@@ -102,3 +106,11 @@ async def test_a_shared_failure_reads_as_unavailable_for_every_service() -> None
         await SystemPublisher(hub, _aggregator(), shared).publish_once()
     assert agent.calls == ["metrics"]
     assert [hub.sent[0]["agent"] for hub in hubs] == ["unavailable", "unavailable"]
+
+
+async def test_other_commands_keep_their_own_time_limit() -> None:
+    agent = FakeAgent()
+    shared = SharedMetrics(agent, clock=lambda: 5.0)
+    await shared.call("wolfbet.status", {"lane": 1}, limit_s=35.0)
+    await shared.call("metrics")
+    assert agent.limits == [35.0, None]
