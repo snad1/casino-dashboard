@@ -143,9 +143,11 @@ services:
       # Bare _socket: urllib's imports cost about 0.5 s of CPU per check (the image has no stdlib .pyc).
       test: ["CMD", "python", "-I", "-S", "-c", "import _socket,sys; c=_socket.socket(); c.settimeout(2); c.connect(('127.0.0.1',8000)); c.sendall(b'GET /healthz HTTP/1.0\\r\\nHost: 127.0.0.1\\r\\n\\r\\n'); sys.exit(0 if c.recv(12,_socket.MSG_WAITALL)[9:12]==b'200' else 1)"]
       interval: 15s
-      timeout: 3s
-      retries: 3
-      start_period: 10s
+      # A fresh Python can take seconds to start on a busy host; a short timeout here failed
+      # deploys and kept caddy from starting.
+      timeout: 10s
+      retries: 5
+      start_period: 60s
 
   ingest:
     <<: *app
@@ -179,7 +181,7 @@ services:
     healthcheck:
       test: ["CMD", "python", "-c", "import os,sys,time; sys.exit(0 if time.time() - os.path.getmtime('/tmp/ingest.alive') < 90 else 1)"]
       interval: 30s
-      timeout: 3s
+      timeout: 10s
       retries: 3
       start_period: 15s
 
@@ -213,7 +215,7 @@ services:
     healthcheck:
       test: ["CMD", "python", "-c", "import os,sys,time; sys.exit(0 if time.time() - os.path.getmtime('/tmp/mailer.alive') < 60 else 1)"]
       interval: 30s
-      timeout: 3s
+      timeout: 10s
       retries: 3
       start_period: 15s
 
