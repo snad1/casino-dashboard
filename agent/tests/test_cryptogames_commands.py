@@ -354,7 +354,7 @@ def test_the_agent_drives_all_three_bots(tmp_path: Path) -> None:
     assert [s.name for s in services] == ["wolfbet", "goated", "cryptogames"]
     handlers = {name for s in services for name in s.handlers()}
     assert {"cryptogames.pause", "cryptogames.status", "cryptogames.key_put"} <= handlers
-    assert "goated.pause" not in handlers
+    assert "goated.pause" in handlers
 
 
 def test_a_missing_cgctl_turns_only_cryptogames_off(

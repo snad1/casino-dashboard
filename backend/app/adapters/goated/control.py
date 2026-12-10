@@ -1,8 +1,8 @@
 """goated's control buttons: WolfBet's, for the verbs goatedctl has.
 
-goated has no live IPC, so it has no pause, resume or reload; its benchmark times 0-amount
-bets (goated has no read-only endpoint), takes no lane count and asks first; its export
-writes one session, so it needs one; its backtest takes only the flags `goated.py
+goatedctl pauses, resumes and reloads lanes over the same signals as wolfctl. Its benchmark
+times 0-amount bets (goated has no read-only endpoint), takes no lane count and asks first;
+its export writes one session, so it needs one; its backtest takes only the flags `goated.py
 --backtest` reads; its update has no branch switch. Every other button, body and check is
 WolfBet's.
 """
@@ -15,8 +15,6 @@ from pydantic import Field, model_validator
 from app.adapters.base import ControlAction
 from app.adapters.wolfbet.control import ACTIONS as WOLFBET_ACTIONS
 from app.adapters.wolfbet.control import Args, Name, NoArgs
-
-NOT_OFFERED = frozenset({"pause", "resume", "reload"})
 
 
 class GoatedBenchmarkArgs(Args):
@@ -71,7 +69,5 @@ def _goated(name: str, action: ControlAction) -> ControlAction:
 
 
 ACTIONS: dict[str, ControlAction] = {
-    name: _goated(name, action)
-    for name, action in WOLFBET_ACTIONS.items()
-    if name not in NOT_OFFERED
+    name: _goated(name, action) for name, action in WOLFBET_ACTIONS.items()
 }

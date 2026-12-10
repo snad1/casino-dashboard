@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from app import registry
 from app.adapters.base import InvalidEvent
 from app.adapters.goated import GoatedAdapter
-from app.adapters.goated.control import ACTIONS, NOT_OFFERED
+from app.adapters.goated.control import ACTIONS
 from app.adapters.goated.events import GoatedBetEvent, GoatedLifecycleEvent, GoatedStateEvent
 from app.adapters.wolfbet.analytics import AnalyticsReport
 from app.adapters.wolfbet.control import ACTIONS as WOLFBET_ACTIONS
@@ -118,9 +118,8 @@ def test_the_streams_and_the_registry_entry() -> None:
     assert not registry.is_enabled("goated"), "goated is served only once a deployment says so"
 
 
-def test_the_menu_is_wolfbets_without_what_goated_cannot_do() -> None:
-    assert NOT_OFFERED == {"pause", "resume", "reload"}
-    assert set(ACTIONS) == set(WOLFBET_ACTIONS) - NOT_OFFERED
+def test_the_menu_is_wolfbets() -> None:
+    assert set(ACTIONS) == set(WOLFBET_ACTIONS)
     assert "0-amount bet" in ACTIONS["benchmark"].effect
     assert ACTIONS["benchmark"].confirm_first, "each call is a real bet, so the owner confirms"
     assert "goatedctl" in ACTIONS["version"].effect

@@ -357,7 +357,7 @@ def test_the_agent_drives_all_four_bots(tmp_path: Path) -> None:
     assert [s.name for s in services] == ["wolfbet", "goated", "cryptogames", "duckdice"]
     handlers = {name for s in services for name in s.handlers()}
     assert {"duckdice.pause", "duckdice.status", "duckdice.key_put"} <= handlers
-    assert "goated.pause" not in handlers
+    assert "goated.pause" in handlers
     assert "cryptogames.pause" in handlers
 
 

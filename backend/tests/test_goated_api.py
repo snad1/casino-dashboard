@@ -79,8 +79,15 @@ def test_wolfbet_keeps_its_own_bodies(admin: TestClient, fake_agent: FakeAgent) 
 def test_an_action_goated_has_not_got_is_not_found(
     admin: TestClient, fake_agent: FakeAgent
 ) -> None:
-    assert _post(admin, "goated", "pause", {"target": "all"}).status_code == 404
+    assert _post(admin, "goated", "nope", {}).status_code == 404
     assert fake_agent.calls == []
+
+
+def test_pause_runs_goateds_signal(admin: TestClient, fake_agent: FakeAgent) -> None:
+    assert _post(admin, "goated", "pause", {"target": "all"}).status_code == 200
+    assert [(c["cmd"], c["args"]) for c in fake_agent.calls] == [
+        ("goated.pause", {"target": "all"})
+    ]
 
 
 def test_a_shared_action_runs_goateds_command(admin: TestClient, fake_agent: FakeAgent) -> None:
@@ -95,7 +102,7 @@ def test_a_shared_action_runs_goateds_command(admin: TestClient, fake_agent: Fak
 def test_goateds_menu_lists_its_own_buttons(admin: TestClient) -> None:
     menu = admin.get("/goated/control").json()["actions"]
     names = {action["name"] for action in menu}
-    assert {"pause", "resume", "reload"}.isdisjoint(names) and "benchmark" in names
+    assert {"pause", "resume", "reload", "benchmark"} <= names
     benchmark = next(a for a in menu if a["name"] == "benchmark")
     assert "0-amount bet" in benchmark["effect"] and benchmark["confirm_first"] is True
 

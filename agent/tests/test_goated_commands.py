@@ -60,6 +60,10 @@ ARGV_CASES: list[tuple[str, dict[str, Any], list[str]]] = [
     ("stop", {}, [CTL, "stop"]),
     ("restart", {}, [CTL, "restart"]),
     ("restart_rolling", {}, [CTL, "restart", "--rolling"]),
+    ("pause", {"target": "all"}, [CTL, "pause", "all"]),
+    ("pause", {"target": 2}, [CTL, "pause", "2"]),
+    ("resume", {"target": "all"}, [CTL, "resume", "all"]),
+    ("reload", {"target": 10}, [CTL, "reload", "10"]),
     ("status", {}, [*BOT_CMD, "--status", "--json"]),
     ("status", {"lane": 3}, [*BOT_CMD, "--status", "--json", "--lane", "3"]),
     ("lane_stop", {"lane": 2}, [CTL, "stop", "2"]),
@@ -160,9 +164,8 @@ def test_every_command_has_an_argv_case() -> None:
     assert {name for name, _, _ in ARGV_CASES} == set(COMMANDS)
 
 
-def test_goated_has_wolfbets_commands_but_the_live_signals() -> None:
-    assert set(WOLFBET_COMMANDS) - set(COMMANDS) == {"pause", "resume", "reload"}
-    assert set(COMMANDS) <= set(WOLFBET_COMMANDS)
+def test_goated_has_wolfbets_commands() -> None:
+    assert set(COMMANDS) == set(WOLFBET_COMMANDS)
 
 
 @pytest.mark.parametrize(
@@ -195,7 +198,7 @@ async def test_argv(name: str, args: dict[str, Any], argv: list[str]) -> None:
         ("backtest", {"simulate": 10, "replay_session": 1}),
         ("update", {"branch": "main"}),
         ("logs", {"service": "sshd"}),
-        ("pause", {"target": "all"}),
+        ("pause", {"target": "1;id"}),
         ("reload", {}),
     ],
 )
@@ -249,7 +252,7 @@ def test_long_running_commands_are_jobs_only() -> None:
         "goated.config_dry_run",
         "goated.update_check",
     } <= set(handlers)
-    assert not {"goated.pause", "goated.resume", "goated.reload"} & set(handlers)
+    assert {"goated.pause", "goated.resume", "goated.reload"} <= set(handlers)
 
 
 def test_mutating_flags_follow_wolfbets() -> None:
@@ -338,7 +341,7 @@ def test_the_agent_drives_wolfbet_and_goated(tmp_path: Path) -> None:
     assert [s.name for s in services] == ["wolfbet", "goated"]
     handlers = {name for s in services for name in s.handlers()}
     assert {"wolfbet.pause", "goated.status", "goated.key_put"} <= handlers
-    assert "goated.pause" not in handlers
+    assert "goated.pause" in handlers
 
 
 def test_a_missing_goatedctl_turns_only_goated_off(

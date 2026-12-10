@@ -1,10 +1,10 @@
 """shuffle's allowlisted commands: only the verbs shufflectl and shuffle.py have.
 
-shufflectl is goatedctl's twin (no pause, resume or reload; `lanes`, `cleanup` and `update`
-never prompt; backtest and export print text; an export writes one session; the vault keys
-print as JSON), so goated's table is the base. Its benchmark times read-only profile queries
-with an optional lane count and never asks, so it is WolfBet's. Running and checking a command
-lives in `agent.services.common`.
+shufflectl is goatedctl's twin (pause, resume and reload signal the lanes; `lanes`, `cleanup`
+and `update` never prompt; backtest and export print text; an export writes one session; the
+vault keys print as JSON), so goated's table is the base. Its benchmark times read-only profile
+queries with an optional lane count and never asks, so it is WolfBet's. Running and checking a
+command lives in `agent.services.common`.
 """
 
 import os

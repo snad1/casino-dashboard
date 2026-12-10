@@ -1,6 +1,6 @@
 """shuffle's control buttons: goated's, as shufflectl is goatedctl's twin.
 
-shufflectl has no live IPC either, so no pause, resume or reload. Its benchmark differs: it
+It pauses, resumes and reloads lanes as goatedctl does. Its benchmark differs: it
 times read-only profile queries, takes a lane count and never asks, so it keeps WolfBet's body.
 """
 

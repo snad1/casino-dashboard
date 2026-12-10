@@ -1,11 +1,11 @@
 """Stake's allowlisted commands: only the verbs stakectl and stake.py have.
 
-stakectl is goatedctl's twin (no pause, resume or reload; `lanes`, `cleanup` and `update`
-never prompt; backtest and export print text; an export writes one session), so goated's
-table is the base. Its benchmark times read-only balance calls with an optional lane count and
-never asks, so it is WolfBet's. A Stake login is one vault `account` (access token, lockdown
-token, cookie) that reaches stake.py as three stdin lines; a proxy or the Telegram token is one.
-Running and checking a command lives in `agent.services.common`.
+stakectl is goatedctl's twin (pause, resume and reload signal the lanes; `lanes`, `cleanup` and
+`update` never prompt; backtest and export print text; an export writes one session), so
+goated's table is the base. Its benchmark times read-only balance calls with an optional lane
+count and never asks, so it is WolfBet's. A Stake login is one vault `account` (access token,
+lockdown token, cookie) that reaches stake.py as three stdin lines; a proxy or the Telegram
+token is one. Running and checking a command lives in `agent.services.common`.
 """
 
 import os
