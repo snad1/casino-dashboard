@@ -70,6 +70,10 @@ ARGV_CASES: list[tuple[str, dict[str, Any], list[str]]] = [
     ("stop", {}, [CTL, "stop"]),
     ("restart", {}, [CTL, "restart"]),
     ("restart_rolling", {}, [CTL, "restart", "--rolling"]),
+    ("pause", {"target": "all"}, [CTL, "pause", "all"]),
+    ("pause", {"target": 2}, [CTL, "pause", "2"]),
+    ("resume", {"target": "all"}, [CTL, "resume", "all"]),
+    ("reload", {"target": 10}, [CTL, "reload", "10"]),
     ("status", {}, [*BOT_CMD, "--status", "--json"]),
     ("status", {"lane": 3}, [*BOT_CMD, "--status", "--json", "--lane", "3"]),
     ("lane_stop", {"lane": 2}, [CTL, "stop", "2"]),
@@ -239,8 +243,8 @@ async def test_bad_args_run_nothing(name: str, args: dict[str, Any]) -> None:
     assert runner.calls == []
 
 
-def test_no_live_signal_command() -> None:
-    assert {"pause", "resume", "reload"}.isdisjoint(COMMANDS)
+def test_the_live_signal_commands_are_goateds() -> None:
+    assert {"pause", "resume", "reload"} <= set(COMMANDS)
 
 
 @pytest.mark.parametrize("name", ["key_put", "key_rotate"])
@@ -389,7 +393,7 @@ def test_the_agent_drives_all_four_bots(tmp_path: Path) -> None:
     assert [s.name for s in services] == ["wolfbet", "goated", "cryptogames", "stake"]
     handlers = {name for s in services for name in s.handlers()}
     assert {"stake.status", "stake.lane_stop", "stake.key_put", "cryptogames.key_put"} <= handlers
-    assert "stake.pause" not in handlers
+    assert "stake.pause" in handlers
 
 
 def test_a_missing_stakectl_turns_only_stake_off(

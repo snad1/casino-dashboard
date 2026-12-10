@@ -1,9 +1,9 @@
 """goated's allowlisted commands: only the verbs goatedctl and goated.py have.
 
-Reads call `goated.py ... --json`; control goes through `goatedctl`. goated has no live IPC
-(no pause, resume or reload); `goatedctl lanes`, `cleanup` and `update` never prompt, so
-they take no `--yes`; its benchmark times 0-amount bets and asks first, so the agent passes
-`--yes` once the dashboard has confirmed; its backtest and export print text; an export
+Reads call `goated.py ... --json`; control goes through `goatedctl`. Pause, resume and reload
+signal the lane daemons as wolfctl does; `goatedctl lanes`, `cleanup` and `update` never
+prompt, so they take no `--yes`; its benchmark times 0-amount bets and asks first, so the agent
+passes `--yes` once the dashboard has confirmed; its backtest and export print text; an export
 writes one session. WolfBet's argument models are reused where goated takes the same flags.
 Running and checking a command lives in `agent.services.common`.
 """
@@ -29,10 +29,12 @@ from agent.services.common import (
     LaneRenameArgs,
     NoArgs,
     RemovableLaneArgs,
+    TargetArgs,
     _bot,
     _ctl,
     _ctl_verb,
     _opt,
+    _signal,
 )
 from agent.services.wolfbet import (
     CleanupArgs,
@@ -114,6 +116,9 @@ COMMANDS: dict[str, CommandSpec] = {
     "stop": CommandSpec(NoArgs, _ctl_verb("stop"), 60, mutating=True),
     "restart": CommandSpec(NoArgs, _ctl_verb("restart"), 120, mutating=True, long_running=True),
     "restart_rolling": CommandSpec(NoArgs, _ctl_verb("restart", "--rolling"), 60, mutating=True),
+    "pause": CommandSpec(TargetArgs, _signal("pause"), 30, mutating=True),
+    "resume": CommandSpec(TargetArgs, _signal("resume"), 30, mutating=True),
+    "reload": CommandSpec(TargetArgs, _signal("reload"), 30, mutating=True),
     "status": CommandSpec(
         LaneArgs,
         lambda a, p: _bot(p, "--status", "--json", *_opt("--lane", a.lane)),

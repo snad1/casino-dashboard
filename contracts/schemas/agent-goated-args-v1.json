@@ -365,6 +365,54 @@
     "title": "FollowArgs",
     "type": "object"
   },
+  "pause": {
+    "additionalProperties": false,
+    "properties": {
+      "target": {
+        "anyOf": [
+          {
+            "maximum": 99,
+            "minimum": 1,
+            "type": "integer"
+          },
+          {
+            "const": "all",
+            "type": "string"
+          }
+        ],
+        "title": "Target"
+      }
+    },
+    "required": [
+      "target"
+    ],
+    "title": "TargetArgs",
+    "type": "object"
+  },
+  "reload": {
+    "additionalProperties": false,
+    "properties": {
+      "target": {
+        "anyOf": [
+          {
+            "maximum": 99,
+            "minimum": 1,
+            "type": "integer"
+          },
+          {
+            "const": "all",
+            "type": "string"
+          }
+        ],
+        "title": "Target"
+      }
+    },
+    "required": [
+      "target"
+    ],
+    "title": "TargetArgs",
+    "type": "object"
+  },
   "reset": {
     "additionalProperties": false,
     "properties": {},
@@ -381,6 +429,30 @@
     "additionalProperties": false,
     "properties": {},
     "title": "NoArgs",
+    "type": "object"
+  },
+  "resume": {
+    "additionalProperties": false,
+    "properties": {
+      "target": {
+        "anyOf": [
+          {
+            "maximum": 99,
+            "minimum": 1,
+            "type": "integer"
+          },
+          {
+            "const": "all",
+            "type": "string"
+          }
+        ],
+        "title": "Target"
+      }
+    },
+    "required": [
+      "target"
+    ],
+    "title": "TargetArgs",
     "type": "object"
   },
   "run_reset": {

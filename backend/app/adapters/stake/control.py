@@ -1,6 +1,6 @@
 """Stake's control buttons: goated's, as stakectl is goatedctl's twin.
 
-stakectl has no live IPC either, so no pause, resume or reload. Its benchmark differs: it
+It pauses, resumes and reloads lanes as goatedctl does. Its benchmark differs: it
 times read-only balance calls, takes a lane count and never asks, so it keeps WolfBet's body.
 """
 

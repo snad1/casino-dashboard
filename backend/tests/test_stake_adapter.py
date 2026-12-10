@@ -13,7 +13,6 @@ from pydantic import BaseModel
 from app import registry
 from app.adapters.base import InvalidEvent
 from app.adapters.goated.control import ACTIONS as GOATED_ACTIONS
-from app.adapters.goated.control import NOT_OFFERED
 from app.adapters.stake import StakeAdapter
 from app.adapters.stake.control import ACTIONS
 from app.adapters.stake.events import StakeBetEvent, StakeLifecycleEvent, StakeStateEvent
@@ -130,7 +129,7 @@ def test_the_streams_and_the_registry_entry() -> None:
 
 
 def test_the_menu_is_goateds_with_wolfbets_read_only_benchmark() -> None:
-    assert set(ACTIONS) == set(WOLFBET_ACTIONS) - NOT_OFFERED, "stakectl has no live IPC"
+    assert set(ACTIONS) == set(WOLFBET_ACTIONS)
     assert ACTIONS["benchmark"] == WOLFBET_ACTIONS["benchmark"]
     assert ACTIONS["benchmark"].body is BenchmarkArgs
     assert not ACTIONS["benchmark"].confirm_first, "balance reads place no bets"

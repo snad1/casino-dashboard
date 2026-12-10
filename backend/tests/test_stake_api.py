@@ -73,11 +73,13 @@ def test_wolfbet_keeps_its_own_bodies(admin: TestClient, fake_agent: FakeAgent) 
 
 
 @pytest.mark.parametrize("action", ["pause", "resume", "reload"])
-def test_a_live_signal_stake_has_not_got_is_not_found(
+def test_a_live_signal_runs_stakes_command(
     admin: TestClient, fake_agent: FakeAgent, action: str
 ) -> None:
-    assert _post(admin, "stake", action, {"target": "all"}).status_code == 404
-    assert fake_agent.calls == []
+    assert _post(admin, "stake", action, {"target": "all"}).status_code == 200
+    assert [(c["cmd"], c["args"]) for c in fake_agent.calls] == [
+        (f"stake.{action}", {"target": "all"})
+    ]
 
 
 def test_start_and_stop_on_a_lane_run_stakes_command(
@@ -93,7 +95,7 @@ def test_start_and_stop_on_a_lane_run_stakes_command(
 
 def test_the_menu_names_the_fields_stake_actions_take(admin: TestClient) -> None:
     menu = {a["name"]: a for a in admin.get("/stake/control").json()["actions"]}
-    assert {"pause", "resume", "reload"}.isdisjoint(menu)
+    assert {"pause", "resume", "reload"} <= set(menu)
     assert menu["benchmark"]["confirm_first"] is False, "balance reads place no bets"
     assert "stakectl" in menu["version"]["effect"]
     fields = {name: action["fields"] for name, action in menu.items()}
