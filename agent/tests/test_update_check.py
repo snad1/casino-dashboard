@@ -76,6 +76,14 @@ async def test_a_git_failure_says_nothing_and_leaks_nothing(
     assert data == UNKNOWN
 
 
+async def test_runs_no_git_while_a_mutating_job_runs() -> None:
+    git = Git()
+    service = BotService(PATHS, runner=git, busy=lambda: True, name="demo")
+    data = await service.handlers()["demo.update_check"]({})
+    assert data == UNKNOWN
+    assert git.argvs == []
+
+
 def test_a_relative_git_path_names_its_variable(tmp_path: Path) -> None:
     env = {"HOME": str(tmp_path), "CASINO_AGENT_GIT": "git"}
     with pytest.raises(ValueError, match="CASINO_AGENT_GIT"):

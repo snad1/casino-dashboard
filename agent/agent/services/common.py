@@ -366,10 +366,13 @@ class BotService:
         """How far the checkout is behind its upstream: commits and both short hashes.
 
         Every value is None when git fails (no network, no upstream); git's own output never
-        leaves the agent.
+        leaves the agent. While a mutating job (an update) runs, git is left alone and every
+        value is None: a fetch next to the job's pull fights it for the repo's lock files.
         """
         git = [str(self.paths.git), "-C", str(self.paths.repo)]
         unknown: dict[str, Any] = {"behind": None, "head": None, "latest": None}
+        if self.busy():
+            return unknown
         try:
             fetched = await self.runner([*git, "fetch", "--quiet"], _FETCH_TIMEOUT_S)
             if fetched.exit_code != 0:

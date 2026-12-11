@@ -48,6 +48,10 @@ WS_ACTION = "WS /ws"
 MAX_JOB_TOPICS = 4
 _JOB_TOPIC = re.compile(r"svc:([a-z0-9-]+):job:([0-9a-f]{32})")
 _TOPIC_SERVICE = re.compile(r"svc:([a-z0-9-]+)")
+_JOB_RETRY_CODES = frozenset({"busy", "timeout", "unreachable"})
+_JOB_RETRY_FIRST_S = 1.0
+_JOB_RETRY_MAX_S = 10.0
+_JOB_RETRY_BUDGET_S = 120.0
 
 log = structlog.get_logger("app.ws")
 router = APIRouter(tags=["live"])
@@ -86,20 +90,35 @@ async def _audit(websocket: WebSocket, user: User | None, result: str) -> None:
 async def _forward_job(
     hub: Hub, client: Client, agent: AgentClient | None, topic: str, job_id: str
 ) -> None:
-    """Relay a job's output lines from the start, then its end; the client dedupes by `seq`."""
-    try:
-        if agent is None:
-            raise AgentError("unconfigured")
-        async for item in agent.stream("job.stream", {"job_id": job_id, "from_seq": 0}):
-            if isinstance(item, StreamEnd):
-                end = {k: item.data.get(k) for k in ("status", "exit_code")}
-                await hub.put(client, {"op": "job_end", "topic": topic, **end})
-            else:
+    """Relay a job's output lines from the start, then its end; the client dedupes by `seq`.
+
+    A busy or unreachable agent (a busy host fills its connection slots) is asked again with
+    a growing pause for up to two minutes, resuming after the last line already sent.
+    """
+    next_seq, waited, pause = 0, 0.0, _JOB_RETRY_FIRST_S
+    while True:
+        try:
+            if agent is None:
+                raise AgentError("unconfigured")
+            stream = agent.stream("job.stream", {"job_id": job_id, "from_seq": next_seq})
+            async for item in stream:
+                if isinstance(item, StreamEnd):
+                    end = {k: item.data.get(k) for k in ("status", "exit_code")}
+                    await hub.put(client, {"op": "job_end", "topic": topic, **end})
+                    return
                 line = {k: item.get(k) for k in ("seq", "stream", "line")}
+                if isinstance(line["seq"], int):
+                    next_seq = max(next_seq, line["seq"] + 1)
                 await hub.put(client, {"op": "job", "topic": topic, **line})
-    except AgentError as error:
-        log.warning("job output unavailable", code=error.code)
-        await hub.put(client, {"op": "error", "topic": topic, "detail": JOB_UNAVAILABLE})
+            return
+        except AgentError as error:
+            if error.code not in _JOB_RETRY_CODES or waited >= _JOB_RETRY_BUDGET_S:
+                log.warning("job output unavailable", code=error.code)
+                await hub.put(client, {"op": "error", "topic": topic, "detail": JOB_UNAVAILABLE})
+                return
+            await asyncio.sleep(pause)
+            waited += pause
+            pause = min(pause * 2, _JOB_RETRY_MAX_S)
 
 
 def _serialised(send: Callable[[str], Awaitable[None]]) -> Callable[[str], Awaitable[None]]:
