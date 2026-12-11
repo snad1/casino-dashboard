@@ -3,6 +3,7 @@ import {
 	failureMessage,
 	fill,
 	newKey,
+	pollJob,
 	type Action,
 	type ActionBody,
 	type ActionName,
@@ -47,6 +48,7 @@ class Control {
 	);
 
 	#stopJob: (() => void) | null = null;
+	#stopPoll: (() => void) | null = null;
 
 	action(name: ActionName): Action | undefined {
 		return this.menu?.actions.find((a) => a.name === name);
@@ -163,8 +165,14 @@ class Control {
 		const off = live.onJob((message) => {
 			if (message.topic === topic) listener(message);
 		});
+		const stopPoll = pollJob(
+			() => this.#readJob(service, jobId),
+			(job) =>
+				listener({ op: 'job_end', topic, status: job.status, exit_code: job.exit_code ?? null })
+		);
 		return () => {
 			off();
+			stopPoll();
 			live.unfollow(topic);
 		};
 	}
@@ -196,15 +204,17 @@ class Control {
 		const service = this.service;
 		if (!job || !service) return;
 		try {
-			this.job = await unwrap(
-				api.GET('/{service}/jobs/{job_id}', {
-					params: { path: { service, job_id: job.job_id } }
-				})
-			);
+			this.job = await this.#readJob(service, job.job_id);
 		} catch (e) {
 			toast('error', message(e));
 		}
 		void this.load(service);
+	}
+
+	#readJob(service: string, jobId: string): Promise<Job> {
+		return unwrap(
+			api.GET('/{service}/jobs/{job_id}', { params: { path: { service, job_id: jobId } } })
+		);
 	}
 
 	#send(service: string, pending: Pending): Promise<ControlOut> {
@@ -222,12 +232,20 @@ class Control {
 		const service = this.service;
 		if (!service) return;
 		this.#stopJob?.();
+		this.#stopPoll?.();
 		this.job = job;
 		this.drawerOpen = true;
 		const live = liveFor(service);
 		const topic = jobTopicFor(service, job.job_id);
 		live.start(topic);
 		this.#stopJob = () => live.unfollow(topic);
+		this.#stopPoll = pollJob(
+			() => this.#readJob(service, job.job_id),
+			(done) => {
+				if (this.job?.job_id === done.job_id) this.job = done;
+				void this.load(service);
+			}
+		);
 	}
 }
 

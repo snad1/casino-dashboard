@@ -71,3 +71,39 @@ export function addLine(lines: JobLine[], line: JobLine): JobLine[] {
 	const next = [...lines, line];
 	return next.length > MAX_JOB_LINES ? next.slice(-MAX_JOB_LINES) : next;
 }
+
+export const JOB_POLL_MS = 5000;
+
+/**
+ * Read a running job every `everyMs` until it is no longer running, then call `onEnd` once
+ * with that read. The live socket's end message can be lost (a reconnect, an agent hiccup),
+ * so this keeps a page from showing a finished job as running. A failed read is retried on
+ * the next tick. Returns the function that stops polling.
+ */
+export function pollJob(
+	read: () => Promise<Job>,
+	onEnd: (job: Job) => void,
+	everyMs = JOB_POLL_MS
+): () => void {
+	let stopped = false;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const tick = async () => {
+		try {
+			const job = await read();
+			if (stopped) return;
+			if (job.status !== 'running') {
+				stopped = true;
+				onEnd(job);
+				return;
+			}
+		} catch {
+			if (stopped) return;
+		}
+		timer = setTimeout(tick, everyMs);
+	};
+	timer = setTimeout(tick, everyMs);
+	return () => {
+		stopped = true;
+		clearTimeout(timer);
+	};
+}
