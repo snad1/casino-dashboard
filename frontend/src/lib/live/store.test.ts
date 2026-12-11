@@ -7,10 +7,12 @@ class FakeSocket implements SocketLike {
 	onclose: SocketLike['onclose'] = null;
 	sent: unknown[] = [];
 	closed = false;
+	opened = false;
 
 	constructor(readonly ticket: string) {}
 
 	send(data: string) {
+		if (!this.opened) throw new DOMException('Still in CONNECTING state.', 'InvalidStateError');
 		this.sent.push(JSON.parse(data));
 	}
 
@@ -19,6 +21,7 @@ class FakeSocket implements SocketLike {
 	}
 
 	open() {
+		this.opened = true;
 		this.onopen?.(new Event('open'));
 	}
 
@@ -314,6 +317,7 @@ describe('live store', () => {
 		const topic = 'svc:wolfbet:job:' + 'ab'.repeat(16);
 		store.start(topic);
 		await settle();
+		socket(0).open();
 		socket(0).receive({ op: 'job', topic, seq: 0, stream: 'stdout', line: 'a' });
 		socket(0).receive({ op: 'job_end', topic, status: 'succeeded', exit_code: 0 });
 		flush();
@@ -321,6 +325,19 @@ describe('live store', () => {
 		store.unfollow(topic);
 		expect(socket(0).sent.at(-1)).toEqual({ op: 'unsubscribe', topic });
 		socket(0).drop();
+	});
+
+	it('follows a topic started while the socket is still connecting once it opens', async () => {
+		const { store, socket, settle } = rig();
+		store.start('svc:stake');
+		await settle();
+		const topic = 'svc:stake:job:' + 'cd'.repeat(16);
+		expect(() => store.start(topic)).not.toThrow();
+		socket(0).open();
+		expect(socket(0).sent).toEqual([
+			{ op: 'subscribe', topic: 'svc:stake' },
+			{ op: 'subscribe', topic }
+		]);
 	});
 
 	it('resubscribes only to topics it follows', async () => {

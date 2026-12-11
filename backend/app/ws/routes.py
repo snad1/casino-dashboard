@@ -160,16 +160,19 @@ async def _serve(
         else:
             await websocket.send_text(encode(message))
 
-    async def follow_job(hub: Hub, client: Client, name: str, svc: str, job_id: str) -> None:
-        async with app.state.sessionmaker() as db:
-            allowed = svc == hub.svc and await job_access(db, user, svc, job_id)
-        if not allowed:
+    async def follow_job(name: str, svc: str, job_id: str) -> None:
+        pair = joined(name)
+        allowed = False
+        if pair is not None:
+            async with app.state.sessionmaker() as db:
+                allowed = svc == pair[0].svc and await job_access(db, user, svc, job_id)
+        if pair is None or not allowed:
             await reply({"op": "error", "topic": name, "detail": NOT_PERMITTED})
         elif name not in jobs and len(jobs) >= MAX_JOB_TOPICS:
             await reply({"op": "error", "topic": name, "detail": TOO_MANY_TOPICS})
         else:
             stop_job(name)
-            forward = _forward_job(hub, client, app.state.agent, name, job_id)
+            forward = _forward_job(*pair, app.state.agent, name, job_id)
             jobs[name] = asyncio.create_task(forward)
 
     def stop_job(name: str) -> None:
@@ -200,7 +203,7 @@ async def _serve(
                 continue
             job = _JOB_TOPIC.fullmatch(name)
             if job is not None:
-                await follow_job(hub, client, name, job.group(1), job.group(2))
+                await follow_job(name, job.group(1), job.group(2))
                 continue
             target, member = joined(name) or (hub, client)
             topic = parse_topic(target.svc, name)

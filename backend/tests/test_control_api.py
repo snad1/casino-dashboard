@@ -446,6 +446,29 @@ def test_job_output_streams_on_the_socket_to_who_may_run_it(
     assert stream["args"] == {"job_id": JOB_ID, "from_seq": 0}
 
 
+def test_job_output_streams_for_a_service_other_than_the_live_one(
+    control_settings: Settings, account: Account, fake_agent: FakeAgent
+) -> None:
+    live = control_settings.model_copy(
+        update={"live_service": "wolfbet", "dashboard_services": ["wolfbet", "stake"]}
+    )
+    _set_role(live, account.id, Role.ADMIN)
+    with make_client(live) as client:
+        _enrol(client, account.email)
+        token = client.get("/auth/me").json()["csrf_token"]
+        headers = {"x-csrf-token": token, "idempotency-key": _key()}
+        started = client.post("/stake/control/update", json={}, headers=headers)
+        topic = f"svc:stake:job:{started.json()['job_id']}"
+        with _connect(client, _ticket(client)) as socket:
+            socket.send_json({"op": "subscribe", "topic": topic})
+            messages = [socket.receive_json() for _ in range(3)]
+    assert messages == [
+        {"op": "job", "topic": topic, "seq": 0, "stream": "stdout", "line": "step 0"},
+        {"op": "job", "topic": topic, "seq": 1, "stream": "stdout", "line": "step 1"},
+        {"op": "job_end", "topic": topic, "status": "succeeded", "exit_code": 0},
+    ]
+
+
 def test_an_unknown_job_topic_is_refused(control_settings: Settings, account: Account) -> None:
     live = control_settings.model_copy(update={"live_service": "wolfbet"})
     _set_role(live, account.id, Role.ADMIN)
