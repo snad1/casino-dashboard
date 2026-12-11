@@ -69,6 +69,7 @@ export class LiveStore {
 	#deps: Required<LiveDeps>;
 	#topics: string[] = [];
 	#socket: SocketLike | null = null;
+	#open = false;
 	#queue: string[] = [];
 	#flushPending = false;
 	#attempt = 0;
@@ -111,6 +112,7 @@ export class LiveStore {
 		this.#cancelClock?.();
 		const socket = this.#socket;
 		this.#socket = null;
+		this.#open = false;
 		if (socket) {
 			socket.onclose = null;
 			socket.close(1000);
@@ -177,7 +179,9 @@ export class LiveStore {
 		if (!this.#running) return;
 		const socket = this.#deps.openSocket(ticket);
 		this.#socket = socket;
+		this.#open = false;
 		socket.onopen = () => {
+			this.#open = true;
 			for (const topic of this.#topics) this.#send({ op: 'subscribe', topic });
 		};
 		socket.onmessage = (event) => {
@@ -185,6 +189,7 @@ export class LiveStore {
 		};
 		socket.onclose = (event) => {
 			this.#socket = null;
+			this.#open = false;
 			if (event.code === CLOSE_SIGNED_OUT || event.code === CLOSE_FORBIDDEN) {
 				return this.#signedOut();
 			}
@@ -207,8 +212,9 @@ export class LiveStore {
 		this.#deps.onSignedOut();
 	}
 
+	/** Send on an open socket only; a connecting socket subscribes every topic once it opens. */
 	#send(message: object): void {
-		this.#socket?.send(JSON.stringify(message));
+		if (this.#open) this.#socket?.send(JSON.stringify(message));
 	}
 
 	#enqueue(raw: string): void {
