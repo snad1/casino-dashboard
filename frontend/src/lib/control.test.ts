@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	addLine,
 	BUSY_REASON,
@@ -7,8 +7,10 @@ import {
 	fill,
 	MAX_JOB_LINES,
 	newKey,
+	pollJob,
 	targetLabel,
-	type Action
+	type Action,
+	type Job
 } from './control';
 import type { JobLine } from './live/protocol';
 import type { Me } from './permissions';
@@ -102,5 +104,68 @@ describe('failureMessage', () => {
 
 	it('caps a long line', () => {
 		expect(failureMessage('X', out('a'.repeat(500))).length).toBe('X failed: '.length + 200);
+	});
+});
+
+describe('pollJob', () => {
+	const job = (status: Job['status']): Job => ({
+		job_id: 'a'.repeat(32),
+		cmd: 'stake.update',
+		status,
+		exit_code: status === 'running' ? null : 0,
+		duration_ms: 0,
+		lines: 0
+	});
+
+	beforeEach(() => vi.useFakeTimers());
+	afterEach(() => vi.useRealTimers());
+
+	it('reports the job once it is no longer running', async () => {
+		const read = vi
+			.fn<() => Promise<Job>>()
+			.mockResolvedValueOnce(job('running'))
+			.mockResolvedValueOnce(job('succeeded'));
+		const onEnd = vi.fn();
+		pollJob(read, onEnd, 1000);
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(onEnd).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(onEnd).toHaveBeenCalledExactlyOnceWith(job('succeeded'));
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(read).toHaveBeenCalledTimes(2);
+	});
+
+	it('keeps polling after a failed read', async () => {
+		const read = vi
+			.fn<() => Promise<Job>>()
+			.mockRejectedValueOnce(new Error('offline'))
+			.mockResolvedValueOnce(job('failed'));
+		const onEnd = vi.fn();
+		pollJob(read, onEnd, 1000);
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(onEnd).toHaveBeenCalledExactlyOnceWith(job('failed'));
+	});
+
+	it('stops reading when stopped', async () => {
+		const read = vi.fn<() => Promise<Job>>().mockResolvedValue(job('running'));
+		const onEnd = vi.fn();
+		const stop = pollJob(read, onEnd, 1000);
+		await vi.advanceTimersByTimeAsync(1000);
+		stop();
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(read).toHaveBeenCalledTimes(1);
+		expect(onEnd).not.toHaveBeenCalled();
+	});
+
+	it('ignores a read that lands after stop', async () => {
+		let resolve: (j: Job) => void = () => {};
+		const read = vi.fn(() => new Promise<Job>((r) => (resolve = r)));
+		const onEnd = vi.fn();
+		const stop = pollJob(read, onEnd, 1000);
+		await vi.advanceTimersByTimeAsync(1000);
+		stop();
+		resolve(job('succeeded'));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(onEnd).not.toHaveBeenCalled();
 	});
 });
