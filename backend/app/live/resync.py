@@ -221,6 +221,7 @@ def _session(row: HistorySession) -> dict[str, Any]:
         "max_win_streak": row.max_win_streak,
         "max_loss_streak": row.max_loss_streak,
         "end_balance": row.end_balance,
+        "started_ms": int(row.started_at.timestamp() * 1000) if row.started_at else None,
         "currency": row.currency,
         "strategy": row.strategy,
         "key_ref": row.key_ref,

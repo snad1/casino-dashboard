@@ -52,6 +52,15 @@ describe('accounts', () => {
 		expect(out[1]?.bets).toBe(6);
 	});
 
+	it("shows the balance a lane read most recently, not an idle lane's older higher one", () => {
+		const out = accounts({
+			8: { key_ref: 'lakai', currency: 'usdt', balance: 2.6665, balance_ms: 9_000 },
+			10: { key_ref: 'lakai', currency: 'usdt', balance: 3.8672, balance_ms: 1_000 },
+			12: { key_ref: 'lakai', currency: 'usdt', balance: 3.9 }
+		});
+		expect(out[0]?.balance).toBe(2.6665);
+	});
+
 	it('splits one key betting in two currencies', () => {
 		const out = accounts({
 			1: { currency: 'btc', balance: 1 },

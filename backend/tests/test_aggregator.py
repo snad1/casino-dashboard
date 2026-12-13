@@ -862,3 +862,23 @@ class TestFaucetElsewhere:
         )
         aggregator.tick()
         assert aggregator.snapshot()[0][1].get("faucet") is None
+
+
+def test_a_bet_stamps_when_the_lane_last_read_its_balance_and_a_state_does_not() -> None:
+    aggregator = Aggregator("wolfbet", clock=Clock())
+    aggregator.apply(bet(balance=2.66, ts_ms=5_000))
+    aggregator.apply(state(seq=1, session_id=1, current_balance=2.67))
+    aggregator.tick()
+    lanes, _ = aggregator.snapshot()
+    assert (lanes[1]["balance"], lanes[1]["balance_ms"]) == (2.67, 5_000)
+
+
+def test_a_seeded_lane_dates_its_balance_from_the_session_start_and_never_goes_back() -> None:
+    aggregator = Aggregator("wolfbet", clock=Clock())
+    aggregator.seed(10, {"id": 102, "end_balance": 3.87, "started_ms": 1_000})
+    aggregator.apply(bet(lane=8, balance=2.66, ts_ms=9_000, session_id=171))
+    aggregator.seed(8, {"id": 171, "end_balance": 2.66, "started_ms": 4_000})
+    aggregator.tick()
+    lanes, _ = aggregator.snapshot()
+    assert lanes[10]["balance_ms"] == 1_000
+    assert lanes[8]["balance_ms"] == 9_000
