@@ -26,6 +26,8 @@ export interface LaneFields {
 	stop_reason?: string | null;
 	last_reload?: { ts_ms: number; keys: string[] } | null;
 	balance?: number | null;
+	/** When the lane last read its balance from the casino (epoch ms); null when unknown. */
+	balance_ms?: number | null;
 	currency?: string | null;
 	/** The vault key the lane bets with; `default` is the main key. */
 	key_ref?: string | null;

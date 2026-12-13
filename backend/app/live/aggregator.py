@@ -121,6 +121,7 @@ class Lane:
     max_win_streak: int = 0
     max_loss_streak: int = 0
     balance: float | None = None
+    balance_ms: int | None = None
     running: bool | None = None
     paused: bool | None = None
     stopped: bool = False
@@ -312,6 +313,7 @@ class Aggregator:
         lane.wagered += bet.amount
         lane.profit = bet.session_profit
         lane.balance = bet.balance_after
+        lane.balance_ms = event.ts_ms
         if bet.state == "win":
             lane.wins += 1
             lane.current_streak = max(lane.current_streak, 0) + 1
@@ -367,6 +369,9 @@ class Aggregator:
                     setattr(lane, attr, type(getattr(lane, attr))(session[attr]))
             if session.get("end_balance") is not None:
                 lane.balance = session["end_balance"]
+                started_ms = session.get("started_ms")
+                if isinstance(started_ms, int) and started_ms > (lane.balance_ms or 0):
+                    lane.balance_ms = started_ms
             for key in ("currency", "strategy", "key_ref"):
                 if session.get(key) is not None:
                     setattr(lane, key, session[key])
@@ -486,6 +491,7 @@ class Aggregator:
             "max_win_streak": lane.max_win_streak,
             "max_loss_streak": lane.max_loss_streak,
             "balance": lane.balance,
+            "balance_ms": lane.balance_ms,
             "currency": lane.currency,
             "key_ref": lane.key_ref,
             "strategy": lane.strategy,

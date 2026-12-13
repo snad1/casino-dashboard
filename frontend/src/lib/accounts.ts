@@ -35,11 +35,13 @@ export function lanesOf(lanes: Lanes, key: string | null): Lanes {
 
 /**
  * Each account's own totals, never added across accounts: lanes on one key and currency
- * share the casino balance, so the account shows one balance (the highest any of its lanes
- * last read, as they move together) and the profit and bets of its lanes.
+ * share the casino balance, so the account shows one balance, the one its lanes read most
+ * recently (an idle lane keeps an old figure), and the profit and bets of its lanes. Lanes
+ * that never say when they read it fall back to the highest.
  */
 export function accounts(lanes: Lanes): Account[] {
 	const out = new Map<string, Account>();
+	const readAt = new Map<string, number>();
 	for (const [n, lane] of Object.entries(lanes).sort(([a], [b]) => Number(a) - Number(b))) {
 		const key = accountOf(lane);
 		const currency = (lane.currency ?? '').toLowerCase();
@@ -57,7 +59,12 @@ export function accounts(lanes: Lanes): Account[] {
 			lanes: []
 		};
 		if (typeof lane.balance === 'number') {
-			account.balance = Math.max(account.balance ?? lane.balance, lane.balance);
+			const at = typeof lane.balance_ms === 'number' ? lane.balance_ms : -1;
+			const best = readAt.get(id) ?? -Infinity;
+			if (at > best || (at === best && lane.balance > (account.balance ?? -Infinity))) {
+				account.balance = lane.balance;
+				readAt.set(id, at);
+			}
 		}
 		account.profit += lane.profit ?? 0;
 		account.bets += lane.total_bets ?? 0;
