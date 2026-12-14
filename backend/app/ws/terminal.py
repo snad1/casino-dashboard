@@ -28,7 +28,7 @@ from datetime import UTC, datetime
 from ipaddress import IPv4Network, IPv6Network, ip_address
 from typing import Annotated, Any, cast
 
-import orjson
+import pydantic_core
 import structlog
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Path, Request, WebSocket, status
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -198,7 +198,7 @@ async def _notify(app: FastAPI, actor: User, ip: str | None, browser: str | None
 
 
 def control(message: dict[str, Any]) -> bytes:
-    return bytes([OP_CONTROL]) + orjson.dumps(message)
+    return bytes([OP_CONTROL]) + pydantic_core.to_json(message, inf_nan_mode="null")
 
 
 def _size(query: Any) -> tuple[int, int]:

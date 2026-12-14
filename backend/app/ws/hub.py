@@ -22,7 +22,7 @@ from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass, field
 from typing import Any
 
-import orjson
+import pydantic_core
 import structlog
 
 from app.live.aggregator import Aggregator, Tick
@@ -68,7 +68,7 @@ def parse_topic(svc: str, name: str) -> Topic | None:
 
 
 def encode(message: dict[str, Any]) -> str:
-    return orjson.dumps(message, option=orjson.OPT_NON_STR_KEYS).decode()
+    return pydantic_core.to_json(message, inf_nan_mode="null").decode()
 
 
 HEARTBEAT = encode({"op": "hb"})
