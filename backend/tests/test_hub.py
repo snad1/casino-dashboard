@@ -19,9 +19,10 @@ from app.ws.hub import (
     QUEUE_SIZE,
     Client,
     Hub,
+    encode,
     parse_topic,
 )
-from app.ws.routes import NOT_PERMITTED, UNKNOWN_MESSAGE
+from app.ws.routes import NOT_PERMITTED, UNKNOWN_MESSAGE, _parse
 from tests.conftest import Account, RedisServer, make_client
 from tests.test_aggregator import bet
 from tests.test_ws_auth import _connect, _login, _ticket
@@ -279,3 +280,17 @@ def test_forbidden_and_malformed_requests_get_an_error_and_the_socket_stays_open
         assert socket.receive_json() == {"op": "error", "detail": UNKNOWN_MESSAGE}
         socket.send_json({"op": "subscribe", "topic": "svc:wolfbet:lane:1"})
         assert socket.receive_json()["op"] == "snapshot"
+
+
+def test_a_message_goes_out_with_string_lane_keys_and_null_for_nan() -> None:
+    message = {"op": "tick", "lanes": {1: {"p50": float("nan"), "b": 1e-8}, 12: float("inf")}}
+    assert encode(message) == '{"op":"tick","lanes":{"1":{"p50":null,"b":1e-8},"12":null}}'
+
+
+@pytest.mark.parametrize("data", [b"{bad", b'{"op":NaN}', b"[1,2]", b'"subscribe"'])
+def test_a_message_that_is_not_a_json_object_is_refused(data: bytes) -> None:
+    assert _parse(data) is None
+
+
+def test_a_subscribe_message_is_read() -> None:
+    assert _parse(b'{"op":"subscribe","topic":"live:wolfbet"}') == ("subscribe", "live:wolfbet")

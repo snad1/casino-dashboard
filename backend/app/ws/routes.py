@@ -11,7 +11,7 @@ import re
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Any
 
-import orjson
+import pydantic_core
 import structlog
 from fastapi import APIRouter, Depends, FastAPI, Request, WebSocket
 from fastapi.responses import JSONResponse
@@ -223,8 +223,8 @@ async def _serve(
 
 def _parse(data: bytes) -> tuple[str, str] | None:
     try:
-        message = orjson.loads(data)
-    except orjson.JSONDecodeError:
+        message = pydantic_core.from_json(data, allow_inf_nan=False)
+    except ValueError:
         return None
     if not isinstance(message, dict):
         return None
